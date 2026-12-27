@@ -206,6 +206,7 @@ class NotificationWorker(
         val rejectedClaims = mutableListOf<PaymentClaim>()
         val chats = mutableListOf<Chat>()
         val presences = mutableListOf<Presence>()
+        val progressRecords = mutableListOf<ProgressRecord>()
 
         for (sid in childIds) {
             // Exact match to existing composite index: homework (studentId ASC, date DESC)
@@ -274,6 +275,17 @@ class NotificationWorker(
                     }
                 }
             }
+
+            // Single-field query -> zero composite index needed.
+            db.collection("progress")
+                .whereEqualTo("studentId", sid)
+                .get()
+                .await()
+                .documents
+                .mapNotNullTo(progressRecords) { d ->
+                    d.toObject(ProgressRecord::class.java, behavior)?.copy(id = d.id)
+                        ?.takeIf { NotificationLogic.shouldIncludeTimestamp(it.createdAt?.toDate()?.time ?: 0L, sinceMs) }
+                }
         }
 
         // Only read student docs when needed for audience matching, batchTime reset, or display name.
@@ -287,6 +299,7 @@ class NotificationWorker(
                 rejectedClaims.forEach { add(it.studentId) }
                 chats.forEach { add(it.id) }
                 presences.forEach { add(it.id) }
+                progressRecords.forEach { add(it.studentId) }
             }
         }
         val studentsById = fetchStudents(db, neededIds)
@@ -300,6 +313,7 @@ class NotificationWorker(
             addAll(NotificationLogic.evaluateParentRejectedClaimAlerts(rejectedClaims, linkedSet, names, text, sinceMs))
             addAll(NotificationLogic.evaluateParentChatAlerts(chats, linkedSet, names, text, sinceMs))
             addAll(NotificationLogic.evaluateParentPresenceAlerts(presences, studentsById, text, sinceMs))
+            addAll(NotificationLogic.evaluateParentProgressAlerts(progressRecords, linkedSet, names, text, sinceMs))
         }
     }
 

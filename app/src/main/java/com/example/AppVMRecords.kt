@@ -60,7 +60,7 @@ fun AppVM.newParentCode(s: Student) = io("students/${s.id}", OperationType.UPDAT
 
 fun AppVM.deleteStudent(s: Student) = io("students/${s.id}", OperationType.DELETE) {
     val refs = mutableListOf<DocumentReference>()
-    listOf("attendance", "payments", "homework", "homeworkData", "paymentClaims", "claimProofs", "messages").forEach { c ->
+    listOf("attendance", "payments", "homework", "homeworkData", "paymentClaims", "claimProofs", "messages", "progress").forEach { c ->
         db.collection(c).whereEqualTo("studentId", s.id).get().await().documents.forEach { refs += it.reference }
     }
     refs += db.collection("chats").document(s.id)
@@ -77,6 +77,7 @@ fun AppVM.deleteStudent(s: Student) = io("students/${s.id}", OperationType.DELET
 // ---------- Attendance ----------
 
 fun AppVM.setAttendance(sid: String, date: String, present: Boolean?) = io("attendance/${sid}_$date") {
+    if (holidays.value.any { it.date == date }) return@io
     val ref = db.collection("attendance").document("${sid}_$date")
     if (present == null) ref.delete().await()
     else ref.set(mapOf("studentId" to sid, "date" to date, "present" to present)).await()
@@ -84,6 +85,7 @@ fun AppVM.setAttendance(sid: String, date: String, present: Boolean?) = io("atte
 }
 
 fun AppVM.markAllPresent(ids: List<String>, date: String) = io("attendance") {
+    if (holidays.value.any { it.date == date }) return@io
     val existing = attendance.value.filter { it.date == date }.map { it.studentId }.toSet()
     val targetIds = ids.distinct().filter { it !in existing }
     if (targetIds.isEmpty()) return@io
@@ -225,4 +227,43 @@ fun AppVM.addChild(code: String, cb: (String?) -> Unit) {
             cb(friendlyErr(e, R.string.err_add_child_failed))
         }
     }
+}
+
+// ---------- Holidays ----------
+
+fun AppVM.addHoliday(date: String, title: String) = io("holidays/$date", OperationType.WRITE) {
+    val cleanTitle = title.trim()
+    if (date.isBlank() || cleanTitle.isBlank()) return@io
+    db.collection("holidays").document(date)
+        .set(
+            mapOf(
+                "date" to date,
+                "title" to cleanTitle,
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+}
+
+fun AppVM.deleteHoliday(h: Holiday) = io("holidays/${h.id}", OperationType.DELETE) {
+    db.collection("holidays").document(h.id).delete().await()
+}
+
+// ---------- Progress (test scores & notes) ----------
+
+fun AppVM.addProgress(rec: ProgressRecord) = io("progress", OperationType.CREATE) {
+    db.collection("progress").add(
+        mapOf(
+            "studentId" to rec.studentId,
+            "title" to rec.title.trim(),
+            "date" to rec.date,
+            "marks" to rec.marks,
+            "maxMarks" to rec.maxMarks,
+            "note" to rec.note.trim(),
+            "createdAt" to FieldValue.serverTimestamp()
+        )
+    ).await()
+}
+
+fun AppVM.deleteProgress(rec: ProgressRecord) = io("progress/${rec.id}", OperationType.DELETE) {
+    db.collection("progress").document(rec.id).delete().await()
 }

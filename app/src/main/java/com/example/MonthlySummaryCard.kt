@@ -136,13 +136,14 @@ fun MonthlySummaryCard(
     val currentMonth = remember { YearMonthKey.now() }
     var month by remember { mutableStateOf(currentMonth) }
     var showPicker by remember { mutableStateOf(false) }
+    val holidays by vm.holidays.collectAsState()
     val loadingAtt by vm.loadingSummaryAttendance.collectAsState()
     val attErr by vm.summaryAttendanceError.collectAsState()
 
     LaunchedEffect(month) { vm.loadAttendanceForAllStudentsMonth(month) }
 
-    val summary = remember(month, students, payments, attendance) {
-        monthlySummary(month, students, payments, attendance)
+    val summary = remember(month, students, payments, attendance, holidays) {
+        monthlySummary(month, students, payments, attendance, holidays = holidays)
     }
     val pickMonthDesc = stringResource(R.string.summary_pick_month_desc)
 

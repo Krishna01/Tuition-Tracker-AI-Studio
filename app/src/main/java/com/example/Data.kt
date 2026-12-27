@@ -167,3 +167,29 @@ data class Presence(
     val entryAt: Timestamp? = null,
     val exitAt: Timestamp? = null
 )
+
+/** Shared tuition holiday keyed by date ("yyyy-MM-dd"). */
+@Keep
+@IgnoreExtraProperties
+data class Holiday(
+    @DocumentId
+    val id: String = "",              // = date ("yyyy-MM-dd")
+    val date: String = "",            // yyyy-MM-dd
+    val title: String = "",
+    val createdAt: Timestamp? = null
+)
+
+/** Test score or progress note recorded by the teacher for a single student. */
+@Keep
+@IgnoreExtraProperties
+data class ProgressRecord(
+    @DocumentId
+    val id: String = "",
+    val studentId: String = "",
+    val title: String = "",
+    val date: String = "",            // yyyy-MM-dd
+    val marks: Double = 0.0,          // 0 when maxMarks == 0 (note-only)
+    val maxMarks: Double = 0.0,       // 0 means note-only
+    val note: String = "",
+    val createdAt: Timestamp? = null
+)

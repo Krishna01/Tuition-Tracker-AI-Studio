@@ -128,6 +128,9 @@ class NotificationStoreAndWorkerTest {
             assertTrue(text.entryBody("4:00 PM").contains("4:00"))
             assertTrue(text.exitTitle("Aarav").contains("Aarav"))
             assertTrue(text.exitBody("5:30 PM").contains("5:30"))
+            assertTrue(text.progressTitle("Aarav").contains("Aarav"))
+            assertTrue(text.progressBody("Maths Test", "45/50 (90%)").contains("45/50"))
+            assertTrue(text.progressBody("Class Note", "").contains("Class Note"))
         }
     }
 }

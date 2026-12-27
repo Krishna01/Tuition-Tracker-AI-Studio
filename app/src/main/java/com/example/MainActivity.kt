@@ -17,9 +17,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.automirrored.outlined.Logout
+import androidx.compose.material.icons.automirrored.outlined.TrendingUp
 import androidx.compose.material.icons.filled.Assignment
+import androidx.compose.material.icons.filled.BeachAccess
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.CreditCard
@@ -31,6 +34,7 @@ import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.outlined.Assignment
+import androidx.compose.material.icons.outlined.BeachAccess
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.CreditCard
@@ -132,7 +136,9 @@ fun MainShell(vm: AppVM, user: User) {
         NavItem("dashboard", R.string.nav_dashboard, Icons.Filled.Home, Icons.Outlined.Home),
         NavItem("students", R.string.nav_students, Icons.Filled.School, Icons.Outlined.School),
         NavItem("attendance", R.string.nav_attendance, Icons.Filled.CalendarMonth, Icons.Outlined.CalendarMonth),
+        NavItem("holidays", R.string.nav_holidays, Icons.Filled.BeachAccess, Icons.Outlined.BeachAccess),
         NavItem("presence", R.string.nav_presence, Icons.Filled.MeetingRoom, Icons.Outlined.MeetingRoom),
+        NavItem("progress", R.string.nav_progress, Icons.AutoMirrored.Filled.TrendingUp, Icons.AutoMirrored.Outlined.TrendingUp),
         NavItem("fees", R.string.nav_fees_teacher, Icons.Filled.Payments, Icons.Outlined.Payments),
         NavItem("homework", R.string.nav_homework, Icons.Filled.Assignment, Icons.Outlined.Assignment),
         NavItem("chat", R.string.nav_messages, Icons.AutoMirrored.Filled.Chat, Icons.AutoMirrored.Outlined.Chat),
@@ -143,7 +149,9 @@ fun MainShell(vm: AppVM, user: User) {
         NavItem("dashboard", R.string.nav_dashboard, Icons.Filled.Home, Icons.Outlined.Home),
         NavItem("profile", R.string.nav_student_profile, Icons.Filled.Person, Icons.Outlined.Person),
         NavItem("attendance", R.string.nav_attendance, Icons.Filled.CalendarMonth, Icons.Outlined.CalendarMonth),
+        NavItem("holidays", R.string.nav_holidays, Icons.Filled.BeachAccess, Icons.Outlined.BeachAccess),
         NavItem("presence", R.string.nav_presence, Icons.Filled.MeetingRoom, Icons.Outlined.MeetingRoom),
+        NavItem("progress", R.string.nav_progress, Icons.AutoMirrored.Filled.TrendingUp, Icons.AutoMirrored.Outlined.TrendingUp),
         NavItem("fees", R.string.nav_fees_parent, Icons.Filled.Payments, Icons.Outlined.Payments),
         NavItem("homework", R.string.nav_homework, Icons.Filled.Assignment, Icons.Outlined.Assignment),
         NavItem("chat", R.string.nav_messages, Icons.AutoMirrored.Filled.Chat, Icons.AutoMirrored.Outlined.Chat),
@@ -273,6 +281,8 @@ fun MainShell(vm: AppVM, user: User) {
                     "studentForm" -> StudentForm(vm, editId) { screen = "students" }
                     "profile" -> Profile(vm, user)
                     "attendance" -> AttendanceScreen(vm, user)
+                    "holidays" -> HolidaysScreen(vm, user)
+                    "progress" -> ProgressScreen(vm, user)
                     "fees" -> FeesScreen(vm, user) { screen = it }
                     "homework" -> HomeworkScreen(vm, user)
                     "announcements" -> AnnouncementScreen(vm, user)

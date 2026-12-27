@@ -27,6 +27,8 @@
 -keepclassmembers class com.example.ChatMessage { *; }
 -keepclassmembers class com.example.Chat { *; }
 -keepclassmembers class com.example.Presence { *; }
+-keepclassmembers class com.example.Holiday { *; }
+-keepclassmembers class com.example.ProgressRecord { *; }
 
 # Keep Firestore DocumentId / Exclude / IgnoreExtraProperties annotations intact.
 -keep class com.google.firebase.firestore.** { *; }

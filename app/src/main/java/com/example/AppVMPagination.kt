@@ -57,6 +57,13 @@ internal fun AppVM.rebuildPayments() {
     payments.value = all.distinctBy { it.id }.sortedByDescending { it.date }
 }
 
+internal fun AppVM.rebuildProgress() {
+    val all = buildList {
+        progressByKey.values.forEach { addAll(it) }
+    }
+    progress.value = all.distinctBy { it.id }.sortedByDescending { it.date }
+}
+
 // ---------- Local cache sync helpers after mutations ----------
 
 internal fun AppVM.removeAnnouncementFromOlder(id: String) {
@@ -364,6 +371,28 @@ internal fun AppVM.attachSingleChildListeners(sid: String, allKidsOrder: List<St
                 if (claimsSettled.size >= total) {
                     markLoaded("paymentClaims")
                     notifyLiveClaims(latestClaimsByKey.values.flatten())
+                }
+            }
+        }
+
+    // Single-field query -> zero composite index needed.
+    regs += db.collection("progress")
+        .whereEqualTo("studentId", sid)
+        .addSnapshotListener { snap, err ->
+            if (err != null) {
+                handleFirestoreError(err, OperationType.LIST, "progress")
+                markError("progress", err)
+                return@addSnapshotListener
+            }
+            if (snap != null) {
+                progressByKey[sid] = snap.documents.mapNotNull { d ->
+                    d.toObject(ProgressRecord::class.java, behavior)?.copy(id = d.id)
+                }
+                rebuildProgress()
+                progressSettled += sid
+                if (progressSettled.size >= total) {
+                    markLoaded("progress")
+                    notifyLiveProgress(progress.value)
                 }
             }
         }

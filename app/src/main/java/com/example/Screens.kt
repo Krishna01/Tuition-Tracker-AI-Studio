@@ -17,6 +17,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.outlined.BeachAccess
 import androidx.compose.material.icons.outlined.Cake
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Campaign
@@ -59,6 +60,7 @@ fun Dashboard(vm: AppVM, user: User, go: (String) -> Unit) {
     val claims by vm.claims.collectAsState()
     val anns by vm.announcements.collectAsState()
     val hw by vm.homework.collectAsState()
+    val holidays by vm.holidays.collectAsState()
     val loaded by vm.loadedSections.collectAsState()
     val errors by vm.sectionErrors.collectAsState()
 
@@ -84,10 +86,10 @@ fun Dashboard(vm: AppVM, user: User, go: (String) -> Unit) {
         if (err != null) ErrorBanner(err, onRetry = { vm.retrySync() })
         Text(stringResource(R.string.dash_hello, user.name), style = MaterialTheme.typography.headlineSmall)
         if (user.role == "TEACHER") {
-            TeacherHome(vm, students, pays, att, presence, claims, go)
+            TeacherHome(vm, students, pays, att, presence, claims, holidays, go)
         } else {
             ChildPicker(vm, user, students, showAddWhenSingle = true)
-            ParentHome(vm, user, students, pays, att, presence, chats, anns, hw, go)
+            ParentHome(vm, user, students, pays, att, presence, chats, anns, hw, holidays, go)
         }
     }
 }
@@ -138,6 +140,7 @@ private fun TeacherHome(
     att: List<Attendance>,
     presence: List<Presence>,
     claims: List<PaymentClaim>,
+    holidays: List<Holiday>,
     go: (String) -> Unit
 ) {
     if (students.isEmpty()) {
@@ -152,6 +155,7 @@ private fun TeacherHome(
     }
     val active = students.filter { isActive(it) }
     val day = today()
+    val todayHoliday = holidays.find { it.date == day }
     val present = active.count { s -> att.any { it.studentId == s.id && it.date == day && it.present } }
     val marked = active.count { s -> att.any { it.studentId == s.id && it.date == day } }
     val inClass = active.count { s ->
@@ -159,6 +163,22 @@ private fun TeacherHome(
     }
     val pendingClaims = claims.count { it.status == "PENDING" }
     val stats = students.map { feeStat(it, pays) }
+
+    if (todayHoliday != null) {
+        Card(
+            Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).clickable(onClickLabel = stringResource(R.string.dash_open_action, stringResource(R.string.nav_holidays))) { go("holidays") },
+            colors = CardDefaults.cardColors(containerColor = GoldContainer)
+        ) {
+            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(Icons.Outlined.BeachAccess, contentDescription = null, tint = OnGoldContainer)
+                Text(
+                    stringResource(R.string.att_holiday_banner, todayHoliday.title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = OnGoldContainer
+                )
+            }
+        }
+    }
 
     if (pendingClaims > 0) {
         Card(
@@ -183,7 +203,11 @@ private fun TeacherHome(
         ShortcutTile(
             Icons.Outlined.CalendarMonth,
             stringResource(R.string.nav_attendance),
-            if (marked == 0) stringResource(R.string.dash_att_not_marked) else stringResource(R.string.dash_att_present_of, present, active.size),
+            when {
+                todayHoliday != null -> stringResource(R.string.att_holiday_tile)
+                marked == 0 -> stringResource(R.string.dash_att_not_marked)
+                else -> stringResource(R.string.dash_att_present_of, present, active.size)
+            },
             Modifier.weight(1f)
         ) { go("attendance") }
         ShortcutTile(
@@ -267,10 +291,11 @@ private fun ParentHome(
     chats: List<Chat>,
     anns: List<Announcement>,
     hw: List<Homework>,
+    holidays: List<Holiday>,
     go: (String) -> Unit
 ) {
     if (user.allKids) {
-        AllKidsHome(vm, user, students, pays, att, presence, chats, anns, hw, go)
+        AllKidsHome(vm, user, students, pays, att, presence, chats, anns, hw, holidays, go)
         return
     }
     val s = students.find { it.id == user.studentId }
@@ -283,7 +308,7 @@ private fun ParentHome(
         return
     }
     val due = feeStat(s, pays).due.coerceAtLeast(0.0)
-    val mine = att.filter { it.studentId == s.id }
+    val mine = nonHolidayAttendance(att.filter { it.studentId == s.id }, holidays)
     val pct = if (mine.isEmpty()) "–" else "${mine.count { it.present } * 100 / mine.size}%"
     val pr = currentPresence(presence.find { it.id == s.id }, s.batchTime)
     val status = when {
@@ -332,14 +357,34 @@ private fun ParentHome(
             }
         }
     }
-    NewsCards(listOf(s), anns, hw, go)
+    NewsCards(listOf(s), anns, hw, holidays, go)
 }
 
 @Composable
-private fun NewsCards(kids: List<Student>, anns: List<Announcement>, hw: List<Homework>, go: (String) -> Unit) {
+private fun NewsCards(kids: List<Student>, anns: List<Announcement>, hw: List<Homework>, holidays: List<Holiday>, go: (String) -> Unit) {
     val ids = kids.map { it.id }
     val sevenAgo = remember { daysAgoIso(7) }
     val fourteenAgo = remember { daysAgoIso(14) }
+    val todayIso = remember { today() }
+    holidays.filter { it.date >= todayIso }.minByOrNull { it.date }?.let { h ->
+        Card(
+            Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).clickable(onClickLabel = stringResource(R.string.dash_open_action, stringResource(R.string.nav_holidays))) { go("holidays") },
+            colors = CardDefaults.cardColors(containerColor = GoldContainer)
+        ) {
+            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(Icons.Outlined.BeachAccess, contentDescription = null, tint = OnGoldContainer)
+                Text(
+                    stringResource(
+                        if (h.date == todayIso) R.string.att_holiday_banner else R.string.dash_next_holiday,
+                        h.title,
+                        prettyDate(h.date)
+                    ),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = OnGoldContainer
+                )
+            }
+        }
+    }
     anns.firstOrNull { a ->
         (a.audience == "ALL" || kids.any { a.visibleTo(it) }) &&
             (if (a.validUntil.isNotBlank()) a.validUntil >= today() else a.date >= sevenAgo)
@@ -382,6 +427,7 @@ private fun AllKidsHome(
     chats: List<Chat>,
     anns: List<Announcement>,
     hw: List<Homework>,
+    holidays: List<Holiday>,
     go: (String) -> Unit
 ) {
     val kids = students.filter { it.id in user.children() }
@@ -407,7 +453,7 @@ private fun AllKidsHome(
     }
     kids.forEach { k ->
         val d = feeStat(k, pays).due.coerceAtLeast(0.0)
-        val mine = att.filter { it.studentId == k.id }
+        val mine = nonHolidayAttendance(att.filter { it.studentId == k.id }, holidays)
         val pct = if (mine.isEmpty()) "–" else "${mine.count { it.present } * 100 / mine.size}%"
         val pr = currentPresence(presence.find { it.id == k.id }, k.batchTime)
         val status = when {
@@ -440,7 +486,7 @@ private fun AllKidsHome(
             }
         }
     }
-    NewsCards(kids, anns, hw, go)
+    NewsCards(kids, anns, hw, holidays, go)
 }
 
 @Composable
@@ -778,6 +824,7 @@ fun Profile(vm: AppVM, user: User) {
     val students by vm.students.collectAsState()
     val pays by vm.payments.collectAsState()
     val att by vm.attendance.collectAsState()
+    val holidays by vm.holidays.collectAsState()
     val loaded by vm.loadedSections.collectAsState()
     val errors by vm.sectionErrors.collectAsState()
     var showEdit by remember { mutableStateOf(false) }
@@ -818,7 +865,7 @@ fun Profile(vm: AppVM, user: User) {
         return
     }
     val due = feeStat(s, pays).due.coerceAtLeast(0.0)
-    val mine = att.filter { it.studentId == s.id }
+    val mine = nonHolidayAttendance(att.filter { it.studentId == s.id }, holidays)
     val pct = if (mine.isEmpty()) "–" else "${mine.count { it.present } * 100 / mine.size}%"
     val initials = s.name.trim().split(" ").filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
     val classText = s.grade.takeIf { it.isNotBlank() }?.let { stringResource(R.string.audience_class, it) }
@@ -1034,6 +1081,7 @@ fun AttendanceScreen(vm: AppVM, user: User) {
     val teacher = user.role == "TEACHER"
     val students by vm.students.collectAsState()
     val att by vm.attendance.collectAsState()
+    val holidays by vm.holidays.collectAsState()
     val loaded by vm.loadedSections.collectAsState()
     val errors by vm.sectionErrors.collectAsState()
     var tab by remember { mutableIntStateOf(0) }
@@ -1058,17 +1106,19 @@ fun AttendanceScreen(vm: AppVM, user: User) {
                 Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(stringResource(R.string.att_tab_history)) })
             }
         }
-        if (teacher && tab == 0) MarkDay(vm, students, att) else AttendanceHistory(vm, students, att, user)
+        if (teacher && tab == 0) MarkDay(vm, students, att, holidays) else AttendanceHistory(vm, students, att, holidays, user)
     }
 }
 
 @Composable
-private fun MarkDay(vm: AppVM, students: List<Student>, att: List<Attendance>) {
+private fun MarkDay(vm: AppVM, students: List<Student>, att: List<Attendance>, holidays: List<Holiday>) {
     var date by remember { mutableStateOf(today()) }
     var batch by remember { mutableStateOf<String?>(null) }
     val loadingHist by vm.loadingAttendanceHistory.collectAsState()
     val histErr by vm.attendanceHistoryError.collectAsState()
     LaunchedEffect(date) { vm.loadAttendanceDate(date) }
+    val holiday = holidays.find { it.date == date }
+    val isHoliday = holiday != null
     val onDay = students.filter { isActive(it, date) }
     val batches = onDay.map { it.batchTime }.filter { it.isNotBlank() }.distinct().sorted()
     val list = onDay.filter { batch == null || it.batchTime == batch }
@@ -1077,6 +1127,30 @@ private fun MarkDay(vm: AppVM, students: List<Student>, att: List<Attendance>) {
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item { DateField(stringResource(R.string.att_date_label), date, { date = it }) }
+        if (holiday != null) {
+            item {
+                Card(
+                    Modifier.fillMaxWidth().testTag("attendance_holiday_banner"),
+                    colors = CardDefaults.cardColors(containerColor = GoldContainer)
+                ) {
+                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Icon(Icons.Outlined.BeachAccess, contentDescription = null, tint = OnGoldContainer)
+                        Column {
+                            Text(
+                                stringResource(R.string.att_holiday_banner, holiday.title),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = OnGoldContainer
+                            )
+                            Text(
+                                stringResource(R.string.att_holiday_disabled_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = OnGoldContainer.copy(alpha = 0.85f)
+                            )
+                        }
+                    }
+                }
+            }
+        }
         if (loadingHist) {
             item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
         }
@@ -1102,7 +1176,7 @@ private fun MarkDay(vm: AppVM, students: List<Student>, att: List<Attendance>) {
         item {
             Button(
                 onClick = { vm.markAllPresent(unmarkedIds, date) },
-                enabled = unmarkedIds.isNotEmpty(),
+                enabled = !isHoliday && unmarkedIds.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
             ) {
                 Text(stringResource(R.string.att_mark_all_present))
@@ -1131,6 +1205,7 @@ private fun MarkDay(vm: AppVM, students: List<Student>, att: List<Attendance>) {
                     FilterChip(
                         selected = rec?.present == true,
                         onClick = { vm.setAttendance(s.id, date, if (rec?.present == true) null else true) },
+                        enabled = !isHoliday,
                         label = { Text(stringResource(R.string.att_present)) },
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                     )
@@ -1138,6 +1213,7 @@ private fun MarkDay(vm: AppVM, students: List<Student>, att: List<Attendance>) {
                     FilterChip(
                         selected = rec?.present == false,
                         onClick = { vm.setAttendance(s.id, date, if (rec?.present == false) null else false) },
+                        enabled = !isHoliday,
                         label = { Text(stringResource(R.string.att_absent)) },
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                     )
@@ -1148,7 +1224,7 @@ private fun MarkDay(vm: AppVM, students: List<Student>, att: List<Attendance>) {
 }
 
 @Composable
-private fun AttendanceHistory(vm: AppVM, students: List<Student>, att: List<Attendance>, user: User) {
+private fun AttendanceHistory(vm: AppVM, students: List<Student>, att: List<Attendance>, holidays: List<Holiday>, user: User) {
     val teacher = user.role == "TEACHER" || user.allKids
     var sel by remember { mutableStateOf<String?>(null) }
     val currentMonth = remember { YearMonthKey.now() }
@@ -1165,13 +1241,17 @@ private fun AttendanceHistory(vm: AppVM, students: List<Student>, att: List<Atte
         return
     }
     LaunchedEffect(sid, month) { vm.loadAttendanceMonth(sid, month) }
+    val holidayByDate = remember(holidays) { holidays.associateBy { it.date } }
+    val monthHolidays = remember(holidays, month) {
+        holidays.filter { it.date.startsWith("${month}-") }.sortedBy { it.date }
+    }
     val recs = att.filter { it.studentId == sid }
     val byDate = recs.associateBy { it.date }
-    val monthRecs = recs.filter { it.date.startsWith(month.toString()) }
+    val monthRecs = nonHolidayAttendance(recs.filter { it.date.startsWith(month.toString()) }, holidays)
     val present = monthRecs.count { it.present }
     val total = monthRecs.size
     val pct = if (total == 0) 0f else present.toFloat() / total
-    val recentRecs = recs.filter { it.date >= vm.attendanceWindowCutoff }
+    val recentRecs = nonHolidayAttendance(recs.filter { it.date >= vm.attendanceWindowCutoff }, holidays)
     val recentSummary = if (recentRecs.isEmpty()) "–" else "${recentRecs.count { it.present } * 100 / recentRecs.size}%"
     val offset = month.firstDayOfWeekOffset()
     val days = month.lengthOfMonth()
@@ -1181,6 +1261,7 @@ private fun AttendanceHistory(vm: AppVM, students: List<Student>, att: List<Atte
     val presentLabel = stringResource(R.string.att_present)
     val absentLabel = stringResource(R.string.att_absent)
     val notMarkedLabel = stringResource(R.string.att_not_marked)
+    val holidayLabel = stringResource(R.string.att_holiday_legend)
     val weekdays = listOf(
         stringResource(R.string.att_weekday_sun),
         stringResource(R.string.att_weekday_mon),
@@ -1256,23 +1337,31 @@ private fun AttendanceHistory(vm: AppVM, students: List<Student>, att: List<Atte
                     Box(Modifier.weight(1f).aspectRatio(1f).padding(2.dp), contentAlignment = Alignment.Center) {
                         if (day in 1..days) {
                             val ds = month.isoDay(day)
+                            val h = holidayByDate[ds]
                             val r = byDate[ds]
                             val stateLabel = when {
+                                h != null -> holidayLabel
                                 r?.present == true -> presentLabel
                                 r != null -> absentLabel
                                 else -> notMarkedLabel
                             }
                             val bg = when {
+                                h != null -> GoldContainer
                                 r?.present == true -> success
                                 r != null -> MaterialTheme.colorScheme.error
                                 else -> Color.Transparent
                             }
                             val fg = when {
+                                h != null -> OnGoldContainer
                                 r?.present == true -> onSuccess
                                 r != null -> MaterialTheme.colorScheme.onError
                                 else -> MaterialTheme.colorScheme.onSurface
                             }
-                            val cellDesc = stringResource(R.string.att_day_cell_desc, month.fullMonthName(), day, stateLabel)
+                            val cellDesc = if (h != null) {
+                                stringResource(R.string.att_day_cell_holiday_desc, month.fullMonthName(), day, h.title)
+                            } else {
+                                stringResource(R.string.att_day_cell_desc, month.fullMonthName(), day, stateLabel)
+                            }
                             var m = Modifier.fillMaxSize().clip(CircleShape).background(bg)
                             if (ds == today()) m = m.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
                             Box(
@@ -1287,10 +1376,32 @@ private fun AttendanceHistory(vm: AppVM, students: List<Student>, att: List<Atte
             }
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 LegendDot(success, presentLabel)
                 LegendDot(MaterialTheme.colorScheme.error, absentLabel)
+                LegendDot(GoldContainer, holidayLabel)
                 LegendDot(MaterialTheme.colorScheme.outlineVariant, notMarkedLabel)
+            }
+        }
+        if (monthHolidays.isNotEmpty()) {
+            items(monthHolidays, key = { "hol_${it.id}" }) { h ->
+                Card(
+                    Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = GoldContainer.copy(alpha = 0.5f))
+                ) {
+                    Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Icon(Icons.Outlined.BeachAccess, contentDescription = null, tint = OnGoldContainer, modifier = Modifier.size(18.dp))
+                        Text(
+                            "${prettyDayMonth(h.date)} • ${h.title}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = OnGoldContainer
+                        )
+                    }
+                }
             }
         }
     }

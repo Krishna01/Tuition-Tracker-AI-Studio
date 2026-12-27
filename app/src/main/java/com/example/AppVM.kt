@@ -47,6 +47,8 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     val claims = MutableStateFlow<List<PaymentClaim>>(emptyList())
     val chats = MutableStateFlow<List<Chat>>(emptyList())
     val presence = MutableStateFlow<List<Presence>>(emptyList())
+    val holidays = MutableStateFlow<List<Holiday>>(emptyList())
+    val progress = MutableStateFlow<List<ProgressRecord>>(emptyList())
 
     val loadedSections = MutableStateFlow<Set<String>>(emptySet())
     val sectionErrors = MutableStateFlow<Map<String, String>>(emptyMap())
@@ -118,6 +120,8 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     internal val attendanceSettled = mutableSetOf<String>()
     internal val homeworkSettled = mutableSetOf<String>()
     internal val claimsSettled = mutableSetOf<String>()
+    internal val progressByKey = mutableMapOf<String, List<ProgressRecord>>()
+    internal val progressSettled = mutableSetOf<String>()
     internal val notifBaselineSections = mutableSetOf<String>()
 
     var user by mutableStateOf<User?>(null)
@@ -354,6 +358,8 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         chatSettled.clear()
         presenceParts.clear()
         presenceSettled.clear()
+        progressByKey.clear()
+        progressSettled.clear()
         notifBaselineSections.clear()
     }
 
@@ -370,6 +376,8 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         busyClaimIds.value = emptySet()
         chats.value = emptyList()
         presence.value = emptyList()
+        holidays.value = emptyList()
+        progress.value = emptyList()
         loadedSections.value = emptySet()
         sectionErrors.value = emptyMap()
         closeThread()
@@ -446,16 +454,19 @@ class AppVM(app: Application) : AndroidViewModel(app) {
             listen("students", db.collection("students"), Student::class.java, { o, id -> o.copy(id = id) }, students, { l -> l.sortedBy { it.name } }, onUpdate = { flushNotifBaselinesIfReady() })
             listen("chats", db.collection("chats"), Chat::class.java, { o, id -> o.copy(id = id) }, chats, { it }, estimateTimestamps = true, onUpdate = { notifyLiveChats(it) })
             listen("presence", db.collection("presence"), Presence::class.java, { o, id -> o.copy(id = id) }, presence, { it }, estimateTimestamps = true)
+            listen("progress", db.collection("progress"), ProgressRecord::class.java, { o, id -> o.copy(id = id) }, progress, { l -> l.sortedByDescending { it.date } }, estimateTimestamps = true)
             attachTeacherPaginatedListeners()
         } else {
             val kids = u.children()
             if (kids.isNotEmpty()) {
                 kids.forEach { sid -> attachSingleChildListeners(sid, kids) }
             } else {
-                listOf("students", "chats", "presence", "attendance", "payments", "homework", "paymentClaims")
+                listOf("students", "chats", "presence", "attendance", "payments", "homework", "paymentClaims", "progress")
                     .forEach { markLoaded(it) }
             }
         }
+
+        listen("holidays", db.collection("holidays"), Holiday::class.java, { o, id -> o.copy(id = id) }, holidays, { l -> l.sortedByDescending { it.date } }, estimateTimestamps = true)
 
         regs += db.collection("settings").document("payment").addSnapshotListener { s, err ->
             if (err != null) {

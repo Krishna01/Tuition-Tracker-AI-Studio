@@ -37,6 +37,7 @@ internal fun AppVM.flushNotifBaselinesIfReady() {
         notifyLivePayments(recentPaymentsByKey.values.flatten())
     }
     if ("announcements" in loaded && "announcements" !in notifBaselineSections) notifyLiveAnnouncements(announcements.value)
+    if (user?.role == "PARENT" && "progress" in loaded && "progress" !in notifBaselineSections) notifyLiveProgress(progress.value)
 }
 
 internal fun AppVM.recordActiveThreadChatSeen(chats: List<Chat>, threadId: String?) {
@@ -113,4 +114,13 @@ internal fun AppVM.notifyLiveAnnouncements(list: List<Announcement>) {
     val linked = students.value.filter { it.id in u.children() }
     val items = NotificationLogic.evaluateParentAnnouncementAlerts(list, linked, text)
     processLiveAlerts("announcements", items)
+}
+
+internal fun AppVM.notifyLiveProgress(list: List<ProgressRecord>) {
+    val u = user ?: return
+    if (u.role != "PARENT") return
+    val text = AndroidAlertText(localizedContext())
+    val names = students.value.associate { it.id to it.name }
+    val items = NotificationLogic.evaluateParentProgressAlerts(list, u.children().toSet(), names, text)
+    processLiveAlerts("progress", items)
 }

@@ -33,6 +33,8 @@ interface AlertText {
     fun entryBody(time: String): String
     fun exitTitle(studentName: String): String
     fun exitBody(time: String): String
+    fun progressTitle(studentName: String): String
+    fun progressBody(title: String, scoreText: String): String
 }
 
 class AndroidAlertText(private val ctx: Context) : AlertText {
@@ -63,6 +65,11 @@ class AndroidAlertText(private val ctx: Context) : AlertText {
     override fun entryBody(time: String): String = ctx.getString(R.string.notif_entry_body, time)
     override fun exitTitle(studentName: String): String = ctx.getString(R.string.notif_exit_title, studentName)
     override fun exitBody(time: String): String = ctx.getString(R.string.notif_exit_body, time)
+    override fun progressTitle(studentName: String): String =
+        ctx.getString(R.string.notif_progress_title, studentName)
+    override fun progressBody(title: String, scoreText: String): String =
+        if (scoreText.isNotBlank()) ctx.getString(R.string.notif_progress_score_body, title, scoreText)
+        else ctx.getString(R.string.notif_progress_note_body, title)
 }
 
 object NotificationLogic {
@@ -107,6 +114,7 @@ object NotificationLogic {
     fun chatKey(studentId: String, lastAtMs: Long): String = "chat:$studentId:$lastAtMs"
     fun entryKey(studentId: String, entryAtMs: Long): String = "entry:$studentId:$entryAtMs"
     fun exitKey(studentId: String, exitAtMs: Long): String = "exit:$studentId:$exitAtMs"
+    fun progressKey(progressId: String): String = "prog:$progressId"
 
     // ---------- Teacher alerts ----------
 
@@ -301,5 +309,24 @@ object NotificationLogic {
             }
         }
         return out
+    }
+
+    fun evaluateParentProgressAlerts(
+        records: List<ProgressRecord>,
+        linkedIds: Set<String>,
+        studentNames: Map<String, String>,
+        text: AlertText,
+        sinceMs: Long? = null
+    ): List<AlertItem> = records.mapNotNull { r ->
+        if (r.id.isBlank() || r.studentId !in linkedIds) return@mapNotNull null
+        val ts = r.createdAt?.toDate()?.time ?: 0L
+        if (!shouldIncludeTimestamp(ts, sinceMs)) return@mapNotNull null
+        val score = formatProgressScore(r.marks, r.maxMarks)
+        AlertItem(
+            key = progressKey(r.id),
+            title = text.progressTitle(studentName(studentNames, r.studentId, text)),
+            body = text.progressBody(r.title, score),
+            eventTimeMs = ts
+        )
     }
 }

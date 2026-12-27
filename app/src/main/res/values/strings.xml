@@ -503,7 +503,7 @@
     <string name="account_delete_title">Delete your account?</string>
     <string name="account_delete_parent_body">This permanently deletes your Tuition Tracker login and profile. Your Google account itself is not deleted.\n\nAttendance, fee, and teacher records for your child are managed by the teacher; ask your teacher if you want those student records removed too.</string>
     <string name="account_delete_teacher_body">This permanently deletes your Tuition Tracker login and profile. Your Google account itself is not deleted.</string>
-    <string name="account_delete_teacher_erase_all">Also permanently delete all students, attendance, fees, homework, claims, messages, announcements, and payment settings</string>
+    <string name="account_delete_teacher_erase_all">Also permanently delete all students, attendance, fees, homework, claims, messages, announcements, holidays, progress records, and payment settings</string>
     <string name="account_delete_reauth_note">You will be asked to confirm your Google sign-in before anything is deleted.</string>
     <string name="account_delete_confirm">Delete account</string>
     <string name="account_deleting">Deleting account…</string>
@@ -534,4 +534,57 @@
     <string name="summary_prev_month">Previous month</string>
     <string name="summary_next_month">Next month</string>
     <string name="summary_pick_month_desc">Choose month for summary</string>
+
+    <!-- Holidays & Progress -->
+    <string name="nav_holidays">Holidays</string>
+    <string name="nav_progress">Progress</string>
+    <string name="notif_progress_title">New progress update: %1$s</string>
+    <string name="notif_progress_score_body">%1$s: %2$s</string>
+    <string name="notif_progress_note_body">Teacher added a note: %1$s</string>
+
+    <string name="holidays_loading">Loading holidays…</string>
+    <string name="holidays_empty_title">No holidays yet</string>
+    <string name="holidays_empty_teacher">Tap Add holiday to mark closed dates. Marking is disabled on holidays and they are excluded from attendance percentages.</string>
+    <string name="holidays_empty_parent">No holidays have been scheduled by the teacher yet.</string>
+    <string name="holidays_add">Add holiday</string>
+    <string name="holidays_title_label">Holiday title</string>
+    <string name="holidays_err_title">Enter a holiday title</string>
+    <string name="holidays_today">Today</string>
+    <string name="holidays_upcoming">Upcoming</string>
+    <string name="holidays_past">Past</string>
+    <string name="holidays_delete_desc">Delete holiday %1$s</string>
+    <string name="holidays_delete_title">Delete holiday?</string>
+    <string name="holidays_delete_body">Remove %1$s (%2$s)? Attendance marking will be allowed on this date again.</string>
+    <string name="att_holiday_banner">Holiday: %1$s</string>
+    <string name="att_holiday_disabled_hint">Attendance marking is disabled on this date and it is excluded from percentages.</string>
+    <string name="att_holiday_legend">Holiday</string>
+    <string name="att_holiday_tile">Holiday today</string>
+    <string name="att_day_cell_holiday_desc">%1$s %2$d, holiday: %3$s</string>
+    <string name="dash_next_holiday">Next holiday: %1$s (%2$s)</string>
+
+    <string name="progress_loading">Loading progress…</string>
+    <string name="progress_empty_title">No progress records yet</string>
+    <string name="progress_empty_teacher">Tap Add record to save a test score or teacher note for a student.</string>
+    <string name="progress_empty_parent">No test scores or notes have been added yet.</string>
+    <string name="progress_no_student_sub">Add a student first to record test scores and notes.</string>
+    <string name="progress_add">Add record</string>
+    <string name="progress_type_score">Test score</string>
+    <string name="progress_type_note">Note only</string>
+    <string name="progress_title_label">Test or note title</string>
+    <string name="progress_marks_label">Marks scored</string>
+    <string name="progress_max_marks_label">Maximum marks</string>
+    <string name="progress_note_label">Note (optional)</string>
+    <string name="progress_err_student">Choose a student</string>
+    <string name="progress_err_title">Enter a title</string>
+    <string name="progress_err_marks">Enter valid marks between 0 and maximum marks</string>
+    <string name="progress_err_note">Enter a note</string>
+    <string name="progress_tests_count">Tests</string>
+    <string name="progress_avg_score">Average</string>
+    <string name="progress_note_badge">Note</string>
+    <string name="progress_delete_desc">Delete %1$s</string>
+    <string name="progress_delete_title">Delete progress record?</string>
+    <string name="progress_delete_body">Remove %1$s for %2$s? This cannot be undone.</string>
+
+    <string name="export_holidays_csv">Holidays (CSV)</string>
+    <string name="export_progress_csv">Progress &amp; test scores (CSV)</string>
 </resources>

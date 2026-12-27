@@ -944,3 +944,172 @@ test('teacher monthly summary attendance range query succeeds and parent is deni
       .get()
   );
 });
+
+test('holidays rules allow authenticated profile reads and teacher-only valid writes', async () => {
+  await seedTwoFamilies();
+  const past = new Date(Date.now() - 10_000);
+  const future = new Date(Date.now() + 60_000);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore(DATABASE_ID).doc('holidays/2026-05-15').set({
+      date: '2026-05-15',
+      title: 'Summer Break',
+      createdAt: past,
+    });
+  });
+
+  const tDb = teacherCtx().firestore(DATABASE_ID);
+  const pDb = parentCtx('parent_1').firestore(DATABASE_ID);
+  const uDb = unauthCtx().firestore(DATABASE_ID);
+
+  // Unauth denied
+  await assertFails(uDb.collection('holidays').get());
+  await assertFails(uDb.doc('holidays/2026-05-15').get());
+
+  // Parent can read, cannot create/update/delete
+  await assertSucceeds(pDb.collection('holidays').get());
+  await assertSucceeds(pDb.doc('holidays/2026-05-15').get());
+  await assertFails(pDb.doc('holidays/2026-05-20').set({
+    date: '2026-05-20',
+    title: 'Fake holiday',
+    createdAt: past,
+  }));
+  await assertFails(pDb.doc('holidays/2026-05-15').update({ title: 'Edited' }));
+  await assertFails(pDb.doc('holidays/2026-05-15').delete());
+
+  // Teacher can create/update/delete valid holiday
+  await assertSucceeds(tDb.doc('holidays/2026-05-20').set({
+    date: '2026-05-20',
+    title: 'Festival',
+    createdAt: past,
+  }));
+  await assertSucceeds(tDb.doc('holidays/2026-05-20').update({ title: 'Festival Day' }));
+  await assertSucceeds(tDb.doc('holidays/2026-05-20').delete());
+
+  // Invalid holiday shapes rejected
+  await assertFails(tDb.doc('holidays/2026-13-01').set({
+    date: '2026-13-01',
+    title: 'Bad month',
+  }));
+  await assertFails(tDb.doc('holidays/2026-05-21').set({
+    date: '2026-05-22',
+    title: 'Mismatched id',
+  }));
+  await assertFails(tDb.doc('holidays/2026-05-21').set({
+    date: '2026-05-21',
+    title: '',
+  }));
+  await assertFails(tDb.doc('holidays/2026-05-21').set({
+    date: '2026-05-21',
+    title: 'Future ts',
+    createdAt: future,
+  }));
+});
+
+test('progress rules isolate linked children and allow teacher-only valid writes', async () => {
+  await seedTwoFamilies();
+  const past = new Date(Date.now() - 10_000);
+  const future = new Date(Date.now() + 60_000);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore(DATABASE_ID);
+    await db.doc('progress/prog_1').set({
+      studentId: 'stu_1',
+      title: 'Maths Unit 1',
+      date: '2026-05-10',
+      marks: 45,
+      maxMarks: 50,
+      note: 'Great improvement',
+      createdAt: past,
+    });
+    await db.doc('progress/prog_2').set({
+      studentId: 'stu_2',
+      title: 'Science Quiz',
+      date: '2026-05-11',
+      marks: 18,
+      maxMarks: 20,
+      note: 'Keep it up',
+      createdAt: past,
+    });
+  });
+
+  const tDb = teacherCtx().firestore(DATABASE_ID);
+  const p1Db = parentCtx('parent_1').firestore(DATABASE_ID);
+  const uDb = unauthCtx().firestore(DATABASE_ID);
+
+  // Unauth denied
+  await assertFails(uDb.doc('progress/prog_1').get());
+  await assertFails(uDb.collection('progress').get());
+
+  // Parent 1 can read own child (direct & single-field query)
+  await assertSucceeds(p1Db.doc('progress/prog_1').get());
+  await assertSucceeds(p1Db.collection('progress').where('studentId', '==', 'stu_1').get());
+
+  // Parent 1 CANNOT read child 2, unfiltered list, or write
+  await assertFails(p1Db.doc('progress/prog_2').get());
+  await assertFails(p1Db.collection('progress').where('studentId', '==', 'stu_2').get());
+  await assertFails(p1Db.collection('progress').get());
+  await assertFails(p1Db.doc('progress/prog_new').set({
+    studentId: 'stu_1',
+    title: 'Spoof score',
+    date: '2026-05-12',
+    marks: 100,
+    maxMarks: 100,
+    note: '',
+    createdAt: past,
+  }));
+  await assertFails(p1Db.doc('progress/prog_1').update({ marks: 50 }));
+  await assertFails(p1Db.doc('progress/prog_1').delete());
+
+  // Teacher can read all, create valid test score and note-only record, update, and delete
+  await assertSucceeds(tDb.collection('progress').get());
+  await assertSucceeds(tDb.doc('progress/prog_score').set({
+    studentId: 'stu_1',
+    title: 'English Test',
+    date: '2026-05-12',
+    marks: 38.5,
+    maxMarks: 50,
+    note: 'Good grammar',
+    createdAt: past,
+  }));
+  await assertSucceeds(tDb.doc('progress/prog_note').set({
+    studentId: 'stu_1',
+    title: 'Participation note',
+    date: '2026-05-13',
+    marks: 0,
+    maxMarks: 0,
+    note: 'Very attentive in class',
+    createdAt: past,
+  }));
+  await assertSucceeds(tDb.doc('progress/prog_score').update({ marks: 40 }));
+  await assertSucceeds(tDb.doc('progress/prog_note').delete());
+
+  // Invalid progress shapes rejected
+  await assertFails(tDb.doc('progress/prog_bad1').set({
+    studentId: 'stu_1',
+    title: 'Over max',
+    date: '2026-05-12',
+    marks: 60,
+    maxMarks: 50,
+  }));
+  await assertFails(tDb.doc('progress/prog_bad2').set({
+    studentId: 'stu_1',
+    title: 'Zero max nonzero marks',
+    date: '2026-05-12',
+    marks: 5,
+    maxMarks: 0,
+  }));
+  await assertFails(tDb.doc('progress/prog_bad3').set({
+    studentId: 'stu_1',
+    title: 'Bad date',
+    date: '2026/05/12',
+    marks: 10,
+    maxMarks: 20,
+  }));
+  await assertFails(tDb.doc('progress/prog_bad4').set({
+    studentId: 'stu_1',
+    title: 'Future ts',
+    date: '2026-05-12',
+    marks: 10,
+    maxMarks: 20,
+    createdAt: future,
+  }));
+});

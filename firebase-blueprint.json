@@ -193,6 +193,32 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["title", "date", "audience"]
+    },
+    "Holiday": {
+      "title": "Holiday",
+      "description": "Tuition holiday keyed by yyyy-MM-dd date.",
+      "type": "object",
+      "properties": {
+        "date": { "type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["date", "title"]
+    },
+    "ProgressRecord": {
+      "title": "ProgressRecord",
+      "description": "Per-student test score or teacher progress note.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "date": { "type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$" },
+        "marks": { "type": "number", "minimum": 0, "maximum": 10000 },
+        "maxMarks": { "type": "number", "minimum": 0, "maximum": 10000 },
+        "note": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentId", "title", "date", "marks", "maxMarks"]
     }
   },
   "firestore": {
@@ -209,6 +235,8 @@
     "/messages/{id}": { "schema": { "$ref": "#/entities/ChatMessage" }, "description": "Chat messages" },
     "/presence/{sid}": { "schema": { "$ref": "#/entities/Presence" }, "description": "Daily entry/exit presence" },
     "/settings/{doc}": { "schema": { "$ref": "#/entities/UpiSettings" }, "description": "Centre UPI settings" },
-    "/announcements/{id}": { "schema": { "$ref": "#/entities/Announcement" }, "description": "Announcements" }
+    "/announcements/{id}": { "schema": { "$ref": "#/entities/Announcement" }, "description": "Announcements" },
+    "/holidays/{date}": { "schema": { "$ref": "#/entities/Holiday" }, "description": "Holidays keyed by yyyy-MM-dd" },
+    "/progress/{id}": { "schema": { "$ref": "#/entities/ProgressRecord" }, "description": "Student test scores and progress notes" }
   }
 }

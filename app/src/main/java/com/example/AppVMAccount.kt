@@ -28,6 +28,8 @@ private val TEACHER_ERASABLE_COLLECTIONS = listOf(
     "presence",
     "codes",
     "announcements",
+    "holidays",
+    "progress",
     "settings",
     "students"
 )

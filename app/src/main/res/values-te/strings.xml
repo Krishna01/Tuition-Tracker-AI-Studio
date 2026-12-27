@@ -503,7 +503,7 @@
     <string name="account_delete_title">మీ ఖాతాను తొలగించాలా?</string>
     <string name="account_delete_parent_body">ఇది మీ ట్యూషన్ ట్రాకర్ లాగిన్ మరియు ప్రొఫైల్‌ను శాశ్వతంగా తొలగిస్తుంది. మీ Google ఖాతా తొలగించబడదు.\n\nమీ పిల్లల హాజరు, ఫీజులు మరియు ఉపాధ్యాయుల రికార్డులు ఉపాధ్యాయులచే నిర్వహించబడతాయి; ఆ విద్యార్థి రికార్డులను కూడా తొలగించాలనుకుంటే మీ ఉపాధ్యాయులను అడగండి.</string>
     <string name="account_delete_teacher_body">ఇది మీ ట్యూషన్ ట్రాకర్ లాగిన్ మరియు ప్రొఫైల్‌ను శాశ్వతంగా తొలగిస్తుంది. మీ Google ఖాతా తొలగించబడదు.</string>
-    <string name="account_delete_teacher_erase_all">అన్ని విద్యార్థులు, హాజరు, ఫీజులు, హోంవర్క్, చెల్లింపు క్లెయిమ్‌లు, సందేశాలు, ప్రకటనలు మరియు చెల్లింపు సెట్టింగ్‌లను కూడా శాశ్వతంగా తొలగించండి</string>
+    <string name="account_delete_teacher_erase_all">అన్ని విద్యార్థులు, హాజరు, ఫీజులు, హోంవర్క్, చెల్లింపు క్లెయిమ్‌లు, సందేశాలు, ప్రకటనలు, సెలవులు, ప్రగతి రికార్డులు మరియు చెల్లింపు సెట్టింగ్‌లను కూడా శాశ్వతంగా తొలగించండి</string>
     <string name="account_delete_reauth_note">ఏదైనా తొలగించే ముందు మీ Google సైన్-ఇన్‌ను నిర్ధారించమని అడుగుతుంది.</string>
     <string name="account_delete_confirm">ఖాతాను తొలగించండి</string>
     <string name="account_deleting">ఖాతా తొలగించబడుతోంది…</string>
@@ -534,4 +534,57 @@
     <string name="summary_prev_month">మునుపటి నెల</string>
     <string name="summary_next_month">తదుపరి నెల</string>
     <string name="summary_pick_month_desc">సారాంశం కోసం నెలను ఎంచుకోండి</string>
+
+    <!-- Holidays & Progress -->
+    <string name="nav_holidays">సెలవులు</string>
+    <string name="nav_progress">ప్రగతి</string>
+    <string name="notif_progress_title">కొత్త ప్రగతి అప్‌డేట్: %1$s</string>
+    <string name="notif_progress_score_body">%1$s: %2$s</string>
+    <string name="notif_progress_note_body">ఉపాధ్యాయుడు గమనిక జోడించారు: %1$s</string>
+
+    <string name="holidays_loading">సెలవులు లోడ్ అవుతున్నాయి…</string>
+    <string name="holidays_empty_title">ఇంకా సెలవులు లేవు</string>
+    <string name="holidays_empty_teacher">సెలవు తేదీలను నమోదు చేయడానికి “సెలవు జోడించండి” నొక్కండి. సెలవు రోజుల్లో హాజరు నమోదు నిలిపివేయబడుతుంది మరియు అవి శాతంలో లెక్కించబడవు.</string>
+    <string name="holidays_empty_parent">ఉపాధ్యాయుడు ఇంకా సెలవులను ప్రకటించలేదు.</string>
+    <string name="holidays_add">సెలవు జోడించండి</string>
+    <string name="holidays_title_label">సెలవు పేరు</string>
+    <string name="holidays_err_title">సెలవు పేరు నమోదు చేయండి</string>
+    <string name="holidays_today">ఈరోజు</string>
+    <string name="holidays_upcoming">రాబోయేవి</string>
+    <string name="holidays_past">గతించినవి</string>
+    <string name="holidays_delete_desc">సెలవు %1$s ను తొలగించండి</string>
+    <string name="holidays_delete_title">సెలవును తొలగించాలా?</string>
+    <string name="holidays_delete_body">%1$s (%2$s) ను తొలగించాలా? ఈ తేదీన మళ్లీ హాజరు నమోదు చేసుకోవచ్చు.</string>
+    <string name="att_holiday_banner">సెలవు: %1$s</string>
+    <string name="att_holiday_disabled_hint">ఈ తేదీన హాజరు నమోదు నిలిపివేయబడింది మరియు ఇది శాతంలో లెక్కించబడదు.</string>
+    <string name="att_holiday_legend">సెలవు</string>
+    <string name="att_holiday_tile">ఈరోజు సెలవు</string>
+    <string name="att_day_cell_holiday_desc">%1$s %2$d, సెలవు: %3$s</string>
+    <string name="dash_next_holiday">తదుపరి సెలవు: %1$s (%2$s)</string>
+
+    <string name="progress_loading">ప్రగతి లోడ్ అవుతోంది…</string>
+    <string name="progress_empty_title">ఇంకా ప్రగతి రికార్డులు లేవు</string>
+    <string name="progress_empty_teacher">పరీక్ష మార్కులు లేదా గమనిక సేవ్ చేయడానికి “రికార్డు జోడించండి” నొక్కండి.</string>
+    <string name="progress_empty_parent">ఇంకా పరీక్ష మార్కులు లేదా గమనికలు జోడించబడలేదు.</string>
+    <string name="progress_no_student_sub">మార్కులు మరియు గమనికలు నమోదు చేయడానికి ముందుగా విద్యార్థిని జోడించండి.</string>
+    <string name="progress_add">రికార్డు జోడించండి</string>
+    <string name="progress_type_score">పరీక్ష మార్కులు</string>
+    <string name="progress_type_note">గమనిక మాత్రమే</string>
+    <string name="progress_title_label">పరీక్ష లేదా గమనిక శీర్షిక</string>
+    <string name="progress_marks_label">పొందిన మార్కులు</string>
+    <string name="progress_max_marks_label">గరిష్ట మార్కులు</string>
+    <string name="progress_note_label">గమనిక (ఐచ్ఛికం)</string>
+    <string name="progress_err_student">విద్యార్థిని ఎంచుకోండి</string>
+    <string name="progress_err_title">శీర్షిక నమోదు చేయండి</string>
+    <string name="progress_err_marks">0 మరియు గరిష్ట మార్కుల మధ్య సరైన మార్కులు నమోదు చేయండి</string>
+    <string name="progress_err_note">గమనిక నమోదు చేయండి</string>
+    <string name="progress_tests_count">పరీక్షలు</string>
+    <string name="progress_avg_score">సగటు</string>
+    <string name="progress_note_badge">గమనిక</string>
+    <string name="progress_delete_desc">%1$s ను తొలగించండి</string>
+    <string name="progress_delete_title">ప్రగతి రికార్డును తొలగించాలా?</string>
+    <string name="progress_delete_body">%2$s కోసం %1$s ను తొలగించాలా? దీనిని తిరిగి పొందలేము.</string>
+
+    <string name="export_holidays_csv">సెలవులు (CSV)</string>
+    <string name="export_progress_csv">ప్రగతి &amp; పరీక్ష మార్కులు (CSV)</string>
 </resources>

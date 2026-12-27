@@ -142,6 +142,8 @@ fun ExportScreen(vm: AppVM) {
     val students by vm.students.collectAsState()
     val pays by vm.payments.collectAsState()
     val att by vm.attendance.collectAsState()
+    val holidays by vm.holidays.collectAsState()
+    val progress by vm.progress.collectAsState()
     val exportingAtt by vm.loadingExportAttendance.collectAsState()
     val loaded by vm.loadedSections.collectAsState()
     val errors by vm.sectionErrors.collectAsState()
@@ -149,14 +151,14 @@ fun ExportScreen(vm: AppVM) {
     val unknownName = stringResource(R.string.common_unknown_student)
     val name = { id: String -> students.find { it.id == id }?.name ?: unknownName }
 
-    val loading = vm.isLoading(loaded, errors, "students", "payments", "attendance")
-    val err = vm.errorFor(errors, "students", "payments", "attendance")
+    val loading = vm.isLoading(loaded, errors, "students", "payments", "attendance", "holidays", "progress")
+    val err = vm.errorFor(errors, "students", "payments", "attendance", "holidays", "progress")
 
-    if (loading && students.isEmpty()) {
+    if (loading && students.isEmpty() && holidays.isEmpty() && progress.isEmpty()) {
         LoadingView(stringResource(R.string.export_loading))
         return
     }
-    if (err != null && students.isEmpty()) {
+    if (err != null && students.isEmpty() && holidays.isEmpty() && progress.isEmpty()) {
         ErrorView(err, onRetry = { vm.retrySync() })
         return
     }
@@ -166,7 +168,7 @@ fun ExportScreen(vm: AppVM) {
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (err != null) ErrorBanner(err, onRetry = { vm.retrySync() })
-        if (students.isEmpty() && pays.isEmpty() && att.isEmpty()) {
+        if (students.isEmpty() && pays.isEmpty() && att.isEmpty() && holidays.isEmpty() && progress.isEmpty()) {
             EmptyView(
                 icon = Icons.Outlined.FileUpload,
                 title = stringResource(R.string.export_empty_title),
@@ -228,6 +230,42 @@ fun ExportScreen(vm: AppVM) {
                 Text(stringResource(R.string.export_attendance_csv))
             }
         }
+        Button(
+            modifier = fw,
+            enabled = holidays.isNotEmpty(),
+            onClick = {
+                Export.csv(
+                    ctx,
+                    "holidays_${today()}.csv",
+                    listOf("Date", "Title"),
+                    holidays.sortedBy { it.date }.map { listOf(it.date, it.title) }
+                )
+            }
+        ) { Text(stringResource(R.string.export_holidays_csv)) }
+        Button(
+            modifier = fw,
+            enabled = progress.isNotEmpty(),
+            onClick = {
+                Export.csv(
+                    ctx,
+                    "progress_${today()}.csv",
+                    listOf("Date", "Student", "Title", "Marks", "Maximum", "Percentage", "Note"),
+                    progress.sortedBy { it.date }.map { r ->
+                        val isScore = r.maxMarks > 0.0
+                        val pct = if (isScore) ((r.marks * 100.0) / r.maxMarks).toInt().toString() else ""
+                        listOf(
+                            r.date,
+                            name(r.studentId),
+                            r.title,
+                            if (isScore) formatScoreNumber(r.marks) else "",
+                            if (isScore) formatScoreNumber(r.maxMarks) else "",
+                            pct,
+                            r.note
+                        )
+                    }
+                )
+            }
+        ) { Text(stringResource(R.string.export_progress_csv)) }
         Text(
             stringResource(R.string.export_receipt_hint),
             style = MaterialTheme.typography.labelMedium,

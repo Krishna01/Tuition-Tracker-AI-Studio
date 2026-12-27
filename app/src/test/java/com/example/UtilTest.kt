@@ -441,5 +441,49 @@ class UtilTest {
         assertEquals(0.0, feb.collected, 0.001)
         assertNull(feb.attendancePct)
     }
+
+    // ---------- holidays & progress ----------
+
+    @Test
+    fun holidays_excludedFromAttendancePercentagesAndMonthlySummary() {
+        val holidays = listOf(Holiday(id = "2026-03-02", date = "2026-03-02", title = "Holi"))
+        val att = listOf(
+            Attendance(id = "a1", studentId = "s1", date = "2026-03-01", present = true),
+            Attendance(id = "a2", studentId = "s1", date = "2026-03-02", present = false), // holiday
+            Attendance(id = "a3", studentId = "s1", date = "2026-03-03", present = true)
+        )
+        assertEquals(setOf("2026-03-02"), holidayDateSet(holidays))
+        assertEquals(2, nonHolidayAttendance(att, holidays).size)
+        assertEquals(100, attendancePercent(att, holidays))
+        assertNull(attendancePercent(listOf(att[1]), holidays))
+
+        val s1 = student(id = "s1", joinDate = "2026-03-01", monthlyFee = 1000.0)
+        val summary = monthlySummary(
+            YearMonthKey(2026, 3),
+            listOf(s1),
+            emptyList(),
+            att,
+            asOf = YearMonthKey(2026, 3),
+            holidays = holidays
+        )
+        assertEquals(2, summary.presentCount)
+        assertEquals(2, summary.attendanceTotal)
+        assertEquals(100, summary.attendancePct)
+    }
+
+    @Test
+    fun progressHelpers_formatScoresAndComputeAverageIgnoringNotesOnly() {
+        assertEquals("45/50 (90%)", formatProgressScore(45.0, 50.0))
+        assertEquals("38.5/50 (77%)", formatProgressScore(38.5, 50.0))
+        assertEquals("", formatProgressScore(0.0, 0.0))
+
+        val records = listOf(
+            ProgressRecord(id = "p1", studentId = "s1", title = "T1", date = "2026-03-01", marks = 40.0, maxMarks = 50.0), // 80%
+            ProgressRecord(id = "p2", studentId = "s1", title = "Note", date = "2026-03-02", marks = 0.0, maxMarks = 0.0, note = "Good"),
+            ProgressRecord(id = "p3", studentId = "s1", title = "T2", date = "2026-03-03", marks = 60.0, maxMarks = 100.0) // 60%
+        )
+        assertEquals(70, averageProgressPercent(records))
+        assertNull(averageProgressPercent(listOf(records[1])))
+    }
 }
 

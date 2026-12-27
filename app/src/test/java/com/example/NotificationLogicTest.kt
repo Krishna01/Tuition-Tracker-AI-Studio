@@ -30,6 +30,9 @@ class NotificationLogicTest {
         override fun entryBody(time: String) = "In at $time"
         override fun exitTitle(studentName: String) = "$studentName left"
         override fun exitBody(time: String) = "Out at $time"
+        override fun progressTitle(studentName: String) = "Progress: $studentName"
+        override fun progressBody(title: String, scoreText: String) =
+            if (scoreText.isNotBlank()) "$title: $scoreText" else "Note: $title"
     }
 
     private val text = FakeAlertText()
@@ -187,5 +190,28 @@ class NotificationLogicTest {
         val cutoff = NotificationLogic.dateCutoffFromMs(nowMs)
         assertTrue(cutoff < today() || cutoff == today())
         assertEquals(10, cutoff.length)
+    }
+
+    @Test
+    fun `parent progress alerts include only linked children newer than sinceMs`() {
+        val records = listOf(
+            ProgressRecord(id = "pr1", studentId = "s1", title = "Maths Test", date = "2026-05-01", marks = 45.0, maxMarks = 50.0, createdAt = ts(nowMs)),
+            ProgressRecord(id = "pr2", studentId = "s2", title = "Class note", date = "2026-05-01", marks = 0.0, maxMarks = 0.0, note = "Attentive", createdAt = ts(nowMs)),
+            ProgressRecord(id = "pr3", studentId = "s3", title = "Other child", date = "2026-05-01", marks = 20.0, maxMarks = 20.0, createdAt = ts(nowMs)),
+            ProgressRecord(id = "pr4", studentId = "s1", title = "Old test", date = "2026-04-01", marks = 10.0, maxMarks = 20.0, createdAt = ts(nowMs - 600_000L)),
+            ProgressRecord(id = "", studentId = "s1", title = "Missing id", date = "2026-05-01", marks = 10.0, maxMarks = 20.0, createdAt = ts(nowMs))
+        )
+        val alerts = NotificationLogic.evaluateParentProgressAlerts(
+            records,
+            setOf("s1", "s2"),
+            names,
+            text,
+            sinceMs = nowMs - 60_000L
+        )
+        assertEquals(listOf("prog:pr1", "prog:pr2"), alerts.map { it.key })
+        assertEquals("Progress: Aarav", alerts[0].title)
+        assertEquals("Maths Test: 45/50 (90%)", alerts[0].body)
+        assertEquals("Progress: Diya", alerts[1].title)
+        assertEquals("Note: Class note", alerts[1].body)
     }
 }

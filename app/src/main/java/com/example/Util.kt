@@ -249,6 +249,38 @@ fun feeStat(s: Student, pays: List<Payment>, asOf: YearMonthKey = YearMonthKey.n
     return FeeStat(months.size, expected, pays.filter { it.studentId == s.id }.sumOf { it.amount })
 }
 
+fun holidayDateSet(holidays: List<Holiday>): Set<String> =
+    holidays.mapTo(mutableSetOf()) { it.date }
+
+fun nonHolidayAttendance(attendance: List<Attendance>, holidays: List<Holiday>): List<Attendance> {
+    val hDates = holidayDateSet(holidays)
+    if (hDates.isEmpty()) return attendance
+    return attendance.filter { it.date !in hDates }
+}
+
+fun attendancePercent(attendance: List<Attendance>, holidays: List<Holiday>): Int? {
+    val counted = nonHolidayAttendance(attendance, holidays)
+    if (counted.isEmpty()) return null
+    return (counted.count { it.present } * 100) / counted.size
+}
+
+fun formatScoreNumber(v: Double): String =
+    if (v % 1.0 == 0.0) v.toLong().toString()
+    else String.format(Locale.US, "%.1f", v)
+
+fun formatProgressScore(marks: Double, maxMarks: Double): String {
+    if (maxMarks <= 0.0) return ""
+    val pct = ((marks * 100.0) / maxMarks).toInt()
+    return "${formatScoreNumber(marks)}/${formatScoreNumber(maxMarks)} ($pct%)"
+}
+
+fun averageProgressPercent(records: List<ProgressRecord>): Int? {
+    val tests = records.filter { it.maxMarks > 0.0 }
+    if (tests.isEmpty()) return null
+    val avg = tests.sumOf { (it.marks * 100.0) / it.maxMarks } / tests.size
+    return avg.toInt()
+}
+
 data class MonthlySummary(
     val month: YearMonthKey,
     val collected: Double,
@@ -264,12 +296,14 @@ fun monthlySummary(
     students: List<Student>,
     payments: List<Payment>,
     attendance: List<Attendance>,
-    asOf: YearMonthKey = YearMonthKey.now()
+    asOf: YearMonthKey = YearMonthKey.now(),
+    holidays: List<Holiday> = emptyList()
 ): MonthlySummary {
     val prefix = "${month}-"
+    val hDates = holidayDateSet(holidays)
     val collected = payments.filter { it.date.startsWith(prefix) }.sumOf { it.amount }
     val pendingToday = students.sumOf { feeStat(it, payments, asOf).due.coerceAtLeast(0.0) }
-    val monthAtt = attendance.filter { it.date.startsWith(prefix) }
+    val monthAtt = attendance.filter { it.date.startsWith(prefix) && it.date !in hDates }
     return MonthlySummary(
         month = month,
         collected = collected,

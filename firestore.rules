@@ -145,6 +145,32 @@ service cloud.firestore {
         && (!('createdAt' in d) || (d.createdAt is timestamp && d.createdAt <= request.time));
     }
 
+    function isIsoDate(v) {
+      return v is string && v.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$');
+    }
+
+    function isValidHoliday(d, dateId) {
+      return d.keys().hasAll(['date', 'title'])
+        && d.keys().hasOnly(['date', 'title', 'createdAt'])
+        && isIsoDate(dateId)
+        && d.date == dateId
+        && isBoundedString(d.title, 120) && d.title.size() > 0
+        && (!('createdAt' in d) || (d.createdAt is timestamp && d.createdAt <= request.time));
+    }
+
+    function isValidProgress(d) {
+      return d.keys().hasAll(['studentId', 'title', 'date', 'marks', 'maxMarks'])
+        && d.keys().hasOnly(['studentId', 'title', 'date', 'marks', 'maxMarks', 'note', 'createdAt'])
+        && isBoundedString(d.studentId, 128) && d.studentId.size() > 0
+        && isBoundedString(d.title, 120) && d.title.size() > 0
+        && isIsoDate(d.date)
+        && d.marks is number && d.marks >= 0 && d.marks <= 10000
+        && d.maxMarks is number && d.maxMarks >= 0 && d.maxMarks <= 10000
+        && ((d.maxMarks == 0 && d.marks == 0) || (d.maxMarks > 0 && d.marks <= d.maxMarks))
+        && isBoundedString(d.get('note', ''), 1000)
+        && (!('createdAt' in d) || (d.createdAt is timestamp && d.createdAt <= request.time));
+    }
+
     // Login profile. Created once by the account owner. Role is immutable.
     match /users/{uid} {
       allow get: if signedIn() && request.auth.uid == uid;
@@ -329,6 +355,18 @@ service cloud.firestore {
     match /announcements/{id} {
       allow read: if hasProfile();
       allow create, update: if isTeacher() && isValidAnnouncement(request.resource.data);
+      allow delete: if isTeacher();
+    }
+
+    match /holidays/{date} {
+      allow read: if hasProfile();
+      allow create, update: if isTeacher() && isValidHoliday(request.resource.data, date);
+      allow delete: if isTeacher();
+    }
+
+    match /progress/{id} {
+      allow read: if isTeacher() || isParentOf(resource.data.studentId);
+      allow create, update: if isTeacher() && isValidProgress(request.resource.data);
       allow delete: if isTeacher();
     }
   }
