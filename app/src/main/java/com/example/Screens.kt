@@ -1176,7 +1176,7 @@ private fun MarkDay(vm: AppVM, students: List<Student>, att: List<Attendance>, h
         item {
             Button(
                 onClick = { vm.markAllPresent(unmarkedIds, date) },
-                enabled = !isHoliday && unmarkedIds.isNotEmpty(),
+                enabled = !isHoliday && !loadingHist && histErr == null && unmarkedIds.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
             ) {
                 Text(stringResource(R.string.att_mark_all_present))

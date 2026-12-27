@@ -86,7 +86,19 @@ fun AppVM.setAttendance(sid: String, date: String, present: Boolean?) = io("atte
 
 fun AppVM.markAllPresent(ids: List<String>, date: String) = io("attendance") {
     if (holidays.value.any { it.date == date }) return@io
-    val existing = attendance.value.filter { it.date == date }.map { it.studentId }.toSet()
+    val existing = if (date < attendanceWindowCutoff) {
+        val remote = db.collection("attendance")
+            .whereEqualTo("date", date)
+            .get()
+            .await()
+            .documents
+            .mapNotNull { d -> d.toObject(Attendance::class.java)?.copy(id = d.id) }
+        attendanceDateCache[date] = remote
+        rebuildAttendance()
+        remote.map { it.studentId }.filter { it.isNotBlank() }.toSet()
+    } else {
+        attendance.value.filter { it.date == date }.map { it.studentId }.toSet()
+    }
     val targetIds = ids.distinct().filter { it !in existing }
     if (targetIds.isEmpty()) return@io
     val b = db.batch()
