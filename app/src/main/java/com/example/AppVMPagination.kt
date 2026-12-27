@@ -166,6 +166,7 @@ internal fun AppVM.attachTeacherPaginatedListeners() {
                 }
                 rebuildHomework()
                 markLoaded("homework")
+                notifyLiveHomework(latestHomeworkByKey[TEACHER_KEY].orEmpty())
             }
         }
 
@@ -184,6 +185,7 @@ internal fun AppVM.attachTeacherPaginatedListeners() {
                 }
                 rebuildClaims()
                 markLoaded("paymentClaims")
+                notifyLiveClaims(pendingClaimsLive)
             }
         }
     regs += db.collection("paymentClaims")
@@ -225,7 +227,10 @@ internal fun AppVM.attachSingleChildListeners(sid: String, allKidsOrder: List<St
         if (item != null) studentParts[sid] = item else studentParts.remove(sid)
         students.value = allKidsOrder.mapNotNull { studentParts[it] }
         studentSettled += sid
-        if (studentSettled.size >= total) markLoaded("students")
+        if (studentSettled.size >= total) {
+            markLoaded("students")
+            flushNotifBaselinesIfReady()
+        }
     }
 
     regs += db.collection("chats").document(sid).addSnapshotListener { d, err ->
@@ -238,7 +243,10 @@ internal fun AppVM.attachSingleChildListeners(sid: String, allKidsOrder: List<St
         if (item != null) chatParts[sid] = item else chatParts.remove(sid)
         chats.value = allKidsOrder.mapNotNull { chatParts[it] }
         chatSettled += sid
-        if (chatSettled.size >= total) markLoaded("chats")
+        if (chatSettled.size >= total) {
+            markLoaded("chats")
+            notifyLiveChats(chats.value)
+        }
     }
 
     regs += db.collection("presence").document(sid).addSnapshotListener { d, err ->
@@ -251,7 +259,10 @@ internal fun AppVM.attachSingleChildListeners(sid: String, allKidsOrder: List<St
         if (item != null) presenceParts[sid] = item else presenceParts.remove(sid)
         presence.value = allKidsOrder.mapNotNull { presenceParts[it] }
         presenceSettled += sid
-        if (presenceSettled.size >= total) markLoaded("presence")
+        if (presenceSettled.size >= total) {
+            markLoaded("presence")
+            notifyLivePresence(presence.value)
+        }
     }
 
     regs += db.collection("attendance")
@@ -291,6 +302,9 @@ internal fun AppVM.attachSingleChildListeners(sid: String, allKidsOrder: List<St
                 if (recentPaymentsSettledKeys.size >= total && historicalPaymentsLoadedKeys.size >= total) {
                     markLoaded("payments")
                 }
+                if (recentPaymentsSettledKeys.size >= total) {
+                    notifyLivePayments(recentPaymentsByKey.values.flatten())
+                }
             }
         }
     loadHistoricalPayments(sid, studentId = sid, expectedTotal = total)
@@ -315,7 +329,10 @@ internal fun AppVM.attachSingleChildListeners(sid: String, allKidsOrder: List<St
                 }
                 rebuildHomework()
                 homeworkSettled += sid
-                if (homeworkSettled.size >= total) markLoaded("homework")
+                if (homeworkSettled.size >= total) {
+                    markLoaded("homework")
+                    notifyLiveHomework(latestHomeworkByKey.values.flatten())
+                }
             }
         }
 
@@ -339,7 +356,10 @@ internal fun AppVM.attachSingleChildListeners(sid: String, allKidsOrder: List<St
                 }
                 rebuildClaims()
                 claimsSettled += sid
-                if (claimsSettled.size >= total) markLoaded("paymentClaims")
+                if (claimsSettled.size >= total) {
+                    markLoaded("paymentClaims")
+                    notifyLiveClaims(latestClaimsByKey.values.flatten())
+                }
             }
         }
 }
@@ -366,6 +386,7 @@ internal fun AppVM.attachAnnouncementsListener() {
                 }
                 rebuildAnnouncements()
                 markLoaded("announcements")
+                notifyLiveAnnouncements(latestAnnouncements)
             }
         }
 }

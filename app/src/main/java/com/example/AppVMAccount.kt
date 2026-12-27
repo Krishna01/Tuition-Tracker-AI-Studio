@@ -86,11 +86,13 @@ fun AppVM.deleteAccount(
 
             // Clear local state, preferences, notifications, and Credential Manager state.
             withContext(NonCancellable) {
+                val app = getApplication<android.app.Application>()
+                NotificationScheduler.cancel(app)
+                NotificationStore.clear(app, uid)
                 clearLocalState()
                 profileError.value = null
                 childPrefs.edit { remove("child_$uid") }
-                getApplication<android.app.Application>()
-                    .getSystemService(NotificationManager::class.java)
+                app.getSystemService(NotificationManager::class.java)
                     ?.cancelAll()
                 try {
                     CredentialManager.create(getApplication())

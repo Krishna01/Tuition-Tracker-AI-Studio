@@ -114,6 +114,7 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     internal val attendanceSettled = mutableSetOf<String>()
     internal val homeworkSettled = mutableSetOf<String>()
     internal val claimsSettled = mutableSetOf<String>()
+    internal val notifBaselineSections = mutableSetOf<String>()
 
     var user by mutableStateOf<User?>(null)
         internal set
@@ -224,6 +225,8 @@ class AppVM(app: Application) : AndroidViewModel(app) {
                     }
                 }
                 user = u
+                NotificationStore.ensureInitialized(getApplication(), cu.uid)
+                NotificationScheduler.schedule(getApplication())
                 attach(u)
             } else {
                 user = null
@@ -344,6 +347,7 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         chatSettled.clear()
         presenceParts.clear()
         presenceSettled.clear()
+        notifBaselineSections.clear()
     }
 
     internal fun clearLocalState() {
@@ -364,6 +368,9 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     }
 
     fun logout() {
+        val oldUid = auth.currentUser?.uid
+        NotificationScheduler.cancel(getApplication())
+        if (!oldUid.isNullOrBlank()) NotificationStore.clear(getApplication(), oldUid)
         clearLocalState()
         profileError.value = null
         val cm = CredentialManager.create(getApplication())
@@ -396,7 +403,8 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         withId: (T, String) -> T,
         out: MutableStateFlow<List<T>>,
         sort: (List<T>) -> List<T>,
-        estimateTimestamps: Boolean = false
+        estimateTimestamps: Boolean = false,
+        onUpdate: ((List<T>) -> Unit)? = null
     ) {
         regs += q.addSnapshotListener { snap, err ->
             if (err != null) {
@@ -410,8 +418,10 @@ class AppVM(app: Application) : AndroidViewModel(app) {
                 } else {
                     DocumentSnapshot.ServerTimestampBehavior.NONE
                 }
-                out.value = sort(snap.documents.mapNotNull { d -> d.toObject(cls, behavior)?.let { withId(it, d.id) } })
+                val list = sort(snap.documents.mapNotNull { d -> d.toObject(cls, behavior)?.let { withId(it, d.id) } })
+                out.value = list
                 markLoaded(path)
+                onUpdate?.invoke(list)
             }
         }
     }
@@ -425,8 +435,8 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         sectionErrors.value = emptyMap()
 
         if (u.role == "TEACHER") {
-            listen("students", db.collection("students"), Student::class.java, { o, id -> o.copy(id = id) }, students, { l -> l.sortedBy { it.name } })
-            listen("chats", db.collection("chats"), Chat::class.java, { o, id -> o.copy(id = id) }, chats, { it }, estimateTimestamps = true)
+            listen("students", db.collection("students"), Student::class.java, { o, id -> o.copy(id = id) }, students, { l -> l.sortedBy { it.name } }, onUpdate = { flushNotifBaselinesIfReady() })
+            listen("chats", db.collection("chats"), Chat::class.java, { o, id -> o.copy(id = id) }, chats, { it }, estimateTimestamps = true, onUpdate = { notifyLiveChats(it) })
             listen("presence", db.collection("presence"), Presence::class.java, { o, id -> o.copy(id = id) }, presence, { it }, estimateTimestamps = true)
             attachTeacherPaginatedListeners()
         } else {

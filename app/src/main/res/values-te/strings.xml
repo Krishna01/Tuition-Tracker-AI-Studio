@@ -113,8 +113,28 @@
 
     <!-- Notifications -->
     <string name="notif_channel_name">ట్యూషన్ అప్‌డేట్‌లు</string>
-    <string name="notif_channel_desc">చెల్లింపులు, హోమ్‌వర్క్ మరియు ప్రకటనలు</string>
+    <string name="notif_channel_desc">చెల్లింపులు, హోమ్‌వర్క్, సందేశాలు, హాజరు మరియు ప్రకటనలు</string>
     <string name="notif_many_updates">%1$d కొత్త అప్‌డేట్‌లు</string>
+    <string name="notif_student_fallback">విద్యార్థి</string>
+    <string name="notif_claim_new_title">కొత్త చెల్లింపు దావా</string>
+    <string name="notif_claim_new_body">%1$s %2$s దావా చేశారు</string>
+    <string name="notif_hw_parent_title">తల్లిదండ్రులు హోమ్‌వర్క్ అప్‌లోడ్ చేశారు</string>
+    <string name="notif_hw_parent_body">%1$s: %2$s</string>
+    <string name="notif_msg_parent_title">%1$s తల్లిదండ్రుల సందేశం</string>
+    <string name="notif_msg_body_fallback">కొత్త సందేశం</string>
+    <string name="notif_ann_title">ప్రకటన: %1$s</string>
+    <string name="notif_ann_body_fallback">ప్రకటన చూడటానికి ట్యాప్ చేయండి</string>
+    <string name="notif_hw_teacher_title">%1$s కోసం కొత్త హోమ్‌వర్క్</string>
+    <string name="notif_hw_teacher_body">%1$s</string>
+    <string name="notif_payment_title">%1$s చెల్లింపు నమోదు చేయబడింది</string>
+    <string name="notif_payment_body">%1$s స్వీకరించబడింది</string>
+    <string name="notif_claim_rejected_title">చెల్లింపు దావా తిరస్కరించబడింది</string>
+    <string name="notif_claim_rejected_body">%1$s: %2$s</string>
+    <string name="notif_msg_teacher_title">ఉపాధ్యాయుని సందేశం (%1$s)</string>
+    <string name="notif_entry_title">%1$s తరగతిలోకి వచ్చారు</string>
+    <string name="notif_entry_body">%1$s కు ప్రవేశం</string>
+    <string name="notif_exit_title">%1$s తరగతి నుండి వెళ్లారు</string>
+    <string name="notif_exit_body">%1$s కు నిష్క్రమణ</string>
 
     <!-- File helpers -->
     <string name="file_default_name">ఫైల్</string>

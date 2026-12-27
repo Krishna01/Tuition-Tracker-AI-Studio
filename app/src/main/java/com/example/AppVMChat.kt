@@ -23,6 +23,7 @@ private fun AppVM.rebuildThread() {
 fun AppVM.openThread(studentId: String) {
     threadReg?.remove()
     activeThreadId = studentId
+    recordActiveThreadChatSeen(chats.value, studentId)
     latestMessages = emptyList()
     olderMessages = emptyList()
     oldestMessageDoc = null

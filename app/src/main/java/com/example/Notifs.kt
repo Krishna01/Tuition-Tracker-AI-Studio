@@ -12,29 +12,32 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 
-/** Local notification helper for Tuition Tracker updates (live snapshots while app is active). */
+/** Local notification helper for Tuition Tracker updates (both live and background). */
 object Notifs {
     private const val CHANNEL = "updates"
 
-    fun ensureChannel(ctx: Context) {
+    fun ensureChannel(ctx: Context, resCtx: Context = ctx) {
         if (Build.VERSION.SDK_INT >= 26) {
             val nm = ctx.getSystemService(NotificationManager::class.java)
             if (nm.getNotificationChannel(CHANNEL) == null) {
                 nm.createNotificationChannel(
-                    NotificationChannel(CHANNEL, ctx.getString(R.string.notif_channel_name), NotificationManager.IMPORTANCE_DEFAULT)
-                        .apply { description = ctx.getString(R.string.notif_channel_desc) }
+                    NotificationChannel(
+                        CHANNEL,
+                        resCtx.getString(R.string.notif_channel_name),
+                        NotificationManager.IMPORTANCE_DEFAULT
+                    ).apply { description = resCtx.getString(R.string.notif_channel_desc) }
                 )
             }
         }
     }
 
     @SuppressLint("MissingPermission")
-    fun show(ctx: Context, msgs: List<Pair<String, String>>) {
+    fun show(ctx: Context, msgs: List<Pair<String, String>>, resCtx: Context = ctx) {
         if (msgs.isEmpty()) return
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
-        ensureChannel(ctx)
+        ensureChannel(ctx, resCtx)
         val launch = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName) ?: return
         val pi = PendingIntent.getActivity(
             ctx,
@@ -53,7 +56,16 @@ object Notifs {
             .setContentIntent(pi)
             .setAutoCancel(true)
             .build()
-        if (msgs.size <= 4) msgs.forEachIndexed { i, (t, x) -> nm.notify(base + i, build(t, x)) }
-        else nm.notify(base, build(ctx.getString(R.string.notif_many_updates, msgs.size), msgs.take(3).joinToString("\n") { it.second } + "\n…"))
+        if (msgs.size <= 4) {
+            msgs.forEachIndexed { i, (t, x) -> nm.notify(base + i, build(t, x)) }
+        } else {
+            nm.notify(
+                base,
+                build(
+                    resCtx.getString(R.string.notif_many_updates, msgs.size),
+                    msgs.take(3).joinToString("\n") { it.second } + "\n…"
+                )
+            )
+        }
     }
 }

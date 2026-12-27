@@ -113,8 +113,28 @@
 
     <!-- Notifications -->
     <string name="notif_channel_name">ट्यूशन अपडेट</string>
-    <string name="notif_channel_desc">भुगतान, गृहकार्य और सूचनाएँ</string>
+    <string name="notif_channel_desc">भुगतान, गृहकार्य, संदेश, उपस्थिति और सूचनाएँ</string>
     <string name="notif_many_updates">%1$d नए अपडेट</string>
+    <string name="notif_student_fallback">छात्र</string>
+    <string name="notif_claim_new_title">नया भुगतान दावा</string>
+    <string name="notif_claim_new_body">%1$s ने %2$s का दावा किया</string>
+    <string name="notif_hw_parent_title">अभिभावक ने गृहकार्य अपलोड किया</string>
+    <string name="notif_hw_parent_body">%1$s: %2$s</string>
+    <string name="notif_msg_parent_title">%1$s के अभिभावक का संदेश</string>
+    <string name="notif_msg_body_fallback">नया संदेश</string>
+    <string name="notif_ann_title">सूचना: %1$s</string>
+    <string name="notif_ann_body_fallback">सूचना देखने के लिए टैप करें</string>
+    <string name="notif_hw_teacher_title">%1$s के लिए नया गृहकार्य</string>
+    <string name="notif_hw_teacher_body">%1$s</string>
+    <string name="notif_payment_title">%1$s का भुगतान दर्ज हुआ</string>
+    <string name="notif_payment_body">%1$s प्राप्त हुए</string>
+    <string name="notif_claim_rejected_title">भुगतान दावा अस्वीकृत</string>
+    <string name="notif_claim_rejected_body">%1$s: %2$s</string>
+    <string name="notif_msg_teacher_title">शिक्षक का संदेश (%1$s)</string>
+    <string name="notif_entry_title">%1$s कक्षा में पहुँचे</string>
+    <string name="notif_entry_body">%1$s बजे प्रवेश</string>
+    <string name="notif_exit_title">%1$s कक्षा से निकले</string>
+    <string name="notif_exit_body">%1$s बजे प्रस्थान</string>
 
     <!-- File helpers -->
     <string name="file_default_name">फ़ाइल</string>

@@ -113,8 +113,28 @@
 
     <!-- Notifications -->
     <string name="notif_channel_name">Tuition updates</string>
-    <string name="notif_channel_desc">Payments, homework and announcements</string>
+    <string name="notif_channel_desc">Payments, homework, messages, attendance and announcements</string>
     <string name="notif_many_updates">%1$d new updates</string>
+    <string name="notif_student_fallback">Student</string>
+    <string name="notif_claim_new_title">New payment claim</string>
+    <string name="notif_claim_new_body">%1$s claimed %2$s</string>
+    <string name="notif_hw_parent_title">Homework uploaded by parent</string>
+    <string name="notif_hw_parent_body">%1$s: %2$s</string>
+    <string name="notif_msg_parent_title">Message from %1$s\'s parent</string>
+    <string name="notif_msg_body_fallback">New message</string>
+    <string name="notif_ann_title">Announcement: %1$s</string>
+    <string name="notif_ann_body_fallback">Tap to view announcement</string>
+    <string name="notif_hw_teacher_title">New homework for %1$s</string>
+    <string name="notif_hw_teacher_body">%1$s</string>
+    <string name="notif_payment_title">Payment recorded for %1$s</string>
+    <string name="notif_payment_body">%1$s received</string>
+    <string name="notif_claim_rejected_title">Payment claim rejected</string>
+    <string name="notif_claim_rejected_body">%1$s: %2$s</string>
+    <string name="notif_msg_teacher_title">Message from teacher (%1$s)</string>
+    <string name="notif_entry_title">%1$s entered class</string>
+    <string name="notif_entry_body">Entered at %1$s</string>
+    <string name="notif_exit_title">%1$s left class</string>
+    <string name="notif_exit_body">Left at %1$s</string>
 
     <!-- File helpers -->
     <string name="file_default_name">file</string>

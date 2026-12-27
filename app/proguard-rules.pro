@@ -38,3 +38,9 @@
 # Jetpack Credential Manager & Google Identity Services (reflective provider lookup).
 -keep class androidx.credentials.** { *; }
 -keep class com.google.android.libraries.identity.googleid.** { *; }
+
+# WorkManager workers instantiated reflectively by WorkerFactory.
+-keep class * extends androidx.work.ListenableWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+-keep class com.example.NotificationWorker { *; }
