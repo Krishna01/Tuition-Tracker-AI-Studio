@@ -17,10 +17,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -33,10 +30,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.example.ui.AppIconButton
+import com.example.ui.AppShapes
+import com.example.ui.AppSpacing
+import com.example.ui.AppTextButton
+import com.example.ui.AppTextField
 
 @Composable
 fun DeleteAccountDialog(
@@ -50,13 +53,15 @@ fun DeleteAccountDialog(
     var password by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var passwordError by remember { mutableStateOf<String?>(null) }
     var errMsg by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text(stringResource(R.string.account_delete_title)) },
+        shape = AppShapes.dialog,
+        title = { Text(stringResource(R.string.account_delete_title), style = MaterialTheme.typography.headlineSmall) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.md)) {
                 Text(
                     stringResource(
                         if (isTeacher) R.string.account_delete_teacher_body
@@ -68,7 +73,7 @@ fun DeleteAccountDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .defaultMinSize(minHeight = 48.dp)
+                            .defaultMinSize(minHeight = AppSpacing.touchTarget)
                             .clickable(enabled = !busy) { eraseAll = !eraseAll },
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -77,7 +82,7 @@ fun DeleteAccountDialog(
                             onCheckedChange = { if (!busy) eraseAll = it },
                             modifier = Modifier.testTag("delete_erase_all_checkbox")
                         )
-                        Spacer(Modifier.width(4.dp))
+                        Spacer(Modifier.width(AppSpacing.xs))
                         Text(
                             stringResource(R.string.account_delete_teacher_erase_all),
                             style = MaterialTheme.typography.bodySmall
@@ -93,27 +98,28 @@ fun DeleteAccountDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 if (needsPassword) {
-                    OutlinedTextField(
+                    AppTextField(
                         value = password,
-                        onValueChange = { password = it; errMsg = null },
-                        label = { Text(stringResource(R.string.auth_password_label)) },
+                        onValueChange = { password = it; passwordError = null; errMsg = null },
+                        label = stringResource(R.string.auth_password_label),
+                        error = passwordError,
                         singleLine = true,
                         enabled = !busy,
                         visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Password,
+                            imeAction = ImeAction.Done
+                        ),
                         trailingIcon = {
-                            IconButton(onClick = { showPassword = !showPassword }) {
-                                Icon(
-                                    imageVector = if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                                    contentDescription = stringResource(
-                                        if (showPassword) R.string.auth_hide_password else R.string.auth_show_password
-                                    )
-                                )
-                            }
+                            AppIconButton(
+                                icon = if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                contentDescription = stringResource(
+                                    if (showPassword) R.string.auth_hide_password else R.string.auth_show_password
+                                ),
+                                onClick = { showPassword = !showPassword }
+                            )
                         },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("delete_account_password_input")
+                        testTag = "delete_account_password_input"
                     )
                 }
                 errMsg?.let {
@@ -128,17 +134,19 @@ fun DeleteAccountDialog(
         confirmButton = {
             TextButton(
                 enabled = !busy,
+                shape = AppShapes.button,
                 colors = ButtonDefaults.textButtonColors(
                     contentColor = MaterialTheme.colorScheme.error
                 ),
                 modifier = Modifier
-                    .defaultMinSize(minHeight = 48.dp)
+                    .defaultMinSize(minHeight = AppSpacing.touchTarget)
                     .testTag("confirm_delete_account_button"),
                 onClick = {
                     if (needsPassword && password.isEmpty()) {
-                        errMsg = ctx.getString(R.string.auth_err_empty_password)
+                        passwordError = ctx.getString(R.string.auth_err_empty_password)
                         return@TextButton
                     }
+                    passwordError = null
                     errMsg = null
                     busy = true
                     vm.deleteAccount(
@@ -161,21 +169,19 @@ fun DeleteAccountDialog(
                         strokeWidth = 2.dp,
                         color = MaterialTheme.colorScheme.error
                     )
-                    Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.account_deleting))
+                    Spacer(Modifier.width(AppSpacing.sm))
+                    Text(stringResource(R.string.account_deleting), style = MaterialTheme.typography.labelLarge)
                 } else {
-                    Text(stringResource(R.string.account_delete_confirm))
+                    Text(stringResource(R.string.account_delete_confirm), style = MaterialTheme.typography.labelLarge)
                 }
             }
         },
         dismissButton = {
-            TextButton(
+            AppTextButton(
+                text = stringResource(R.string.common_cancel),
                 enabled = !busy,
-                onClick = onDismiss,
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-            ) {
-                Text(stringResource(R.string.common_cancel))
-            }
+                onClick = onDismiss
+            )
         }
     )
 }

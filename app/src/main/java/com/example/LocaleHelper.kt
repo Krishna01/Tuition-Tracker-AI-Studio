@@ -21,10 +21,8 @@ import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,6 +30,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import com.example.auth.findActivity
+import com.example.ui.AppSecondaryButton
+import com.example.ui.AppShapes
+import com.example.ui.AppSpacing
+import com.example.ui.AppTextButton
 import java.util.Locale
 
 data class AppLanguage(val tag: String, val nativeName: String)
@@ -94,14 +96,12 @@ fun LanguageChipButton(
     currentLabel: String,
     modifier: Modifier = Modifier
 ) {
-    OutlinedButton(
+    AppSecondaryButton(
+        text = currentLabel,
         onClick = onClick,
-        modifier = modifier.defaultMinSize(minHeight = 48.dp)
-    ) {
-        Icon(Icons.Outlined.Language, contentDescription = null, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(currentLabel)
-    }
+        icon = Icons.Outlined.Language,
+        modifier = modifier
+    )
 }
 
 @Composable
@@ -112,7 +112,8 @@ fun LanguagePickerDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.language_choose)) },
+        shape = AppShapes.dialog,
+        title = { Text(stringResource(R.string.language_choose), style = MaterialTheme.typography.headlineSmall) },
         text = {
             Column {
                 LocaleHelper.supported.forEach { lang ->
@@ -120,13 +121,13 @@ fun LanguagePickerDialog(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .defaultMinSize(minHeight = 48.dp)
+                            .defaultMinSize(minHeight = AppSpacing.touchTarget)
                             .clickable { onSelect(lang.tag) }
-                            .padding(vertical = 4.dp),
+                            .padding(vertical = AppSpacing.xs),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         RadioButton(selected = selected, onClick = { onSelect(lang.tag) })
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(AppSpacing.sm))
                         Text(
                             text = lang.nativeName,
                             style = MaterialTheme.typography.bodyLarge,
@@ -145,12 +146,10 @@ fun LanguagePickerDialog(
             }
         },
         confirmButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-            ) {
-                Text(stringResource(R.string.common_close))
-            }
+            AppTextButton(
+                text = stringResource(R.string.common_close),
+                onClick = onDismiss
+            )
         }
     )
 }

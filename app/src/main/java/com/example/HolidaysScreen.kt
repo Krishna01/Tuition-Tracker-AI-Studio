@@ -3,6 +3,7 @@ package com.example
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.BeachAccess
@@ -14,7 +15,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import com.example.ui.AppCard
+import com.example.ui.AppConfirmDialog
+import com.example.ui.AppDateField
+import com.example.ui.AppFormDialog
+import com.example.ui.AppIconButton
+import com.example.ui.AppSpacing
+import com.example.ui.AppTextField
 
 @Composable
 fun HolidaysScreen(vm: AppVM, user: User) {
@@ -41,7 +50,7 @@ fun HolidaysScreen(vm: AppVM, user: User) {
             err != null && holidays.isEmpty() -> ErrorView(err, onRetry = { vm.retrySync() })
             else -> Column(Modifier.fillMaxSize()) {
                 if (err != null) {
-                    ErrorBanner(err, onRetry = { vm.retrySync() }, modifier = Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp))
+                    ErrorBanner(err, onRetry = { vm.retrySync() }, modifier = Modifier.padding(AppSpacing.lg, AppSpacing.md, AppSpacing.lg, 0.dp))
                 }
                 if (ordered.isEmpty()) {
                     EmptyView(
@@ -54,8 +63,8 @@ fun HolidaysScreen(vm: AppVM, user: User) {
                 } else {
                     LazyColumn(
                         Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        contentPadding = PaddingValues(AppSpacing.lg),
+                        verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)
                     ) {
                         items(ordered, key = { it.id }) { h ->
                             val isToday = h.date == todayIso
@@ -75,29 +84,30 @@ fun HolidaysScreen(vm: AppVM, user: User) {
                                 isUpcoming -> MaterialTheme.colorScheme.onPrimaryContainer
                                 else -> MaterialTheme.colorScheme.onSurfaceVariant
                             }
-                            Card(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .testTag("holiday_card_${h.date}"),
-                                colors = if (isToday) CardDefaults.cardColors(containerColor = GoldContainer.copy(alpha = 0.45f))
-                                else CardDefaults.cardColors()
+                            AppCard(
+                                modifier = Modifier.testTag("holiday_card_${h.date}"),
+                                containerColor = if (isToday) GoldContainer.copy(alpha = 0.45f)
+                                else MaterialTheme.colorScheme.surfaceContainerLow,
+                                contentPadding = PaddingValues(
+                                    start = AppSpacing.md,
+                                    top = AppSpacing.md,
+                                    bottom = AppSpacing.md,
+                                    end = if (teacher) AppSpacing.xs else AppSpacing.md
+                                )
                             ) {
-                                Row(
-                                    Modifier.padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = if (teacher) 4.dp else 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(
                                         Icons.Outlined.BeachAccess,
                                         contentDescription = null,
                                         tint = if (isToday) OnGoldContainer else MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(24.dp)
                                     )
-                                    Spacer(Modifier.width(12.dp))
-                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Spacer(Modifier.width(AppSpacing.md))
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AppSpacing.xs)) {
                                         Text(h.title, style = MaterialTheme.typography.titleMedium)
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)
                                         ) {
                                             Text(
                                                 prettyDate(h.date),
@@ -108,16 +118,13 @@ fun HolidaysScreen(vm: AppVM, user: User) {
                                         }
                                     }
                                     if (teacher) {
-                                        IconButton(
-                                            onClick = { toDelete = h },
-                                            modifier = Modifier.testTag("delete_holiday_${h.date}")
-                                        ) {
-                                            Icon(
-                                                Icons.Outlined.Delete,
-                                                contentDescription = stringResource(R.string.holidays_delete_desc, h.title),
-                                                tint = MaterialTheme.colorScheme.error
-                                            )
-                                        }
+                                        AppIconButton(
+                                            icon = Icons.Outlined.Delete,
+                                            contentDescription = stringResource(R.string.holidays_delete_desc, h.title),
+                                            tint = MaterialTheme.colorScheme.error,
+                                            testTag = "delete_holiday_${h.date}",
+                                            onClick = { toDelete = h }
+                                        )
                                     }
                                 }
                             }
@@ -132,7 +139,7 @@ fun HolidaysScreen(vm: AppVM, user: User) {
                 onClick = { showAdd = true },
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(16.dp)
+                    .padding(AppSpacing.lg)
                     .testTag("add_holiday_fab")
             ) {
                 Icon(Icons.Default.Add, contentDescription = stringResource(R.string.holidays_add))
@@ -142,90 +149,67 @@ fun HolidaysScreen(vm: AppVM, user: User) {
 
     if (showAdd) {
         AddHolidayDialog(
-            onSave = { date, title ->
-                vm.addHoliday(date, title)
-                showAdd = false
+            onSave = { date, title, onDone ->
+                vm.addHoliday(date, title) { ok ->
+                    onDone(ok)
+                    if (ok) showAdd = false
+                }
             },
             onDismiss = { showAdd = false }
         )
     }
 
     toDelete?.let { h ->
-        AlertDialog(
-            onDismissRequest = { toDelete = null },
-            title = { Text(stringResource(R.string.holidays_delete_title)) },
-            text = { Text(stringResource(R.string.holidays_delete_body, h.title, prettyDate(h.date))) },
-            confirmButton = {
-                TextButton(
-                    onClick = { vm.deleteHoliday(h); toDelete = null },
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("confirm_delete_holiday")
-                ) {
-                    Text(stringResource(R.string.common_delete), color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { toDelete = null },
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                ) {
-                    Text(stringResource(R.string.common_cancel))
-                }
-            }
+        AppConfirmDialog(
+            title = stringResource(R.string.holidays_delete_title),
+            message = stringResource(R.string.holidays_delete_body, h.title, prettyDate(h.date)),
+            confirmLabel = stringResource(R.string.common_delete),
+            destructive = true,
+            confirmTestTag = "confirm_delete_holiday",
+            onConfirm = { vm.deleteHoliday(h); toDelete = null },
+            onDismiss = { toDelete = null }
         )
     }
 }
 
 @Composable
-private fun AddHolidayDialog(onSave: (String, String) -> Unit, onDismiss: () -> Unit) {
+private fun AddHolidayDialog(
+    onSave: (String, String, (Boolean) -> Unit) -> Unit,
+    onDismiss: () -> Unit
+) {
     val ctx = LocalContext.current
     var date by remember { mutableStateOf(today()) }
     var title by remember { mutableStateOf("") }
-    var err by remember { mutableStateOf<String?>(null) }
+    var titleError by remember { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.holidays_add)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                DateField(stringResource(R.string.att_date_label), date, { date = it })
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { if (it.length <= 120) { title = it; err = null } },
-                    label = { Text(stringResource(R.string.holidays_title_label)) },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("holiday_title_input")
-                )
-                err?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+    AppFormDialog(
+        title = stringResource(R.string.holidays_add),
+        confirmLabel = stringResource(R.string.common_save),
+        busy = saving,
+        confirmTestTag = "save_holiday_button",
+        onConfirm = {
+            val clean = title.trim()
+            if (clean.isBlank()) {
+                titleError = ctx.getString(R.string.holidays_err_title)
+            } else {
+                titleError = null
+                saving = true
+                onSave(date, clean) { saving = false }
             }
         },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    val clean = title.trim()
-                    if (clean.isBlank()) {
-                        err = ctx.getString(R.string.holidays_err_title)
-                    } else {
-                        onSave(date, clean)
-                    }
-                },
-                modifier = Modifier
-                    .defaultMinSize(minHeight = 48.dp)
-                    .testTag("save_holiday_button")
-            ) {
-                Text(stringResource(R.string.common_save))
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-            ) {
-                Text(stringResource(R.string.common_cancel))
-            }
-        }
-    )
+        onDismiss = onDismiss
+    ) {
+        AppDateField(stringResource(R.string.att_date_label), date, { date = it }, enabled = !saving)
+        AppTextField(
+            value = title,
+            onValueChange = { if (it.length <= 120) { title = it; titleError = null } },
+            label = stringResource(R.string.holidays_title_label),
+            error = titleError,
+            enabled = !saving,
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            testTag = "holiday_title_input"
+        )
+    }
 }

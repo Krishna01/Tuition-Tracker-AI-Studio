@@ -4,9 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,13 +17,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -36,19 +33,24 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.ui.AppCard
+import com.example.ui.AppPrimaryButton
+import com.example.ui.AppSecondaryButton
+import com.example.ui.AppShapes
+import com.example.ui.AppSpacing
 
 @Composable
 fun LoadingView(label: String = stringResource(R.string.common_loading), modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .fillMaxSize()
-            .padding(24.dp)
+            .padding(AppSpacing.xl)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.md)
         ) {
             CircularProgressIndicator()
             Text(
@@ -71,12 +73,12 @@ fun ErrorView(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .padding(24.dp),
+            .padding(AppSpacing.xl),
         contentAlignment = Alignment.Center
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.md)
         ) {
             Box(
                 Modifier
@@ -103,22 +105,17 @@ fun ErrorView(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
-            Spacer(Modifier.height(4.dp))
-            Button(
+            Spacer(Modifier.height(AppSpacing.xs))
+            AppPrimaryButton(
+                text = stringResource(R.string.common_retry),
                 onClick = onRetry,
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-            ) {
-                Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.common_retry))
-            }
+                icon = Icons.Outlined.Refresh
+            )
             if (secondaryLabel != null && onSecondary != null) {
-                OutlinedButton(
-                    onClick = onSecondary,
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                ) {
-                    Text(secondaryLabel)
-                }
+                AppSecondaryButton(
+                    text = secondaryLabel,
+                    onClick = onSecondary
+                )
             }
         }
     }
@@ -130,13 +127,15 @@ fun ErrorBanner(
     onRetry: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    Card(
-        modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+    AppCard(
+        modifier = modifier,
+        containerColor = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        contentPadding = PaddingValues(horizontal = AppSpacing.md, vertical = AppSpacing.sm)
     ) {
         Row(
-            Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)
         ) {
             Icon(
                 Icons.Outlined.ErrorOutline,
@@ -144,7 +143,6 @@ fun ErrorBanner(
                 tint = MaterialTheme.colorScheme.onErrorContainer,
                 modifier = Modifier.size(20.dp)
             )
-            Spacer(Modifier.width(10.dp))
             Text(
                 message,
                 style = MaterialTheme.typography.bodySmall,
@@ -154,9 +152,12 @@ fun ErrorBanner(
             if (onRetry != null) {
                 TextButton(
                     onClick = onRetry,
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                    shape = AppShapes.button,
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer
+                    )
                 ) {
-                    Text(stringResource(R.string.common_retry), color = MaterialTheme.colorScheme.onErrorContainer)
+                    Text(stringResource(R.string.common_retry), style = MaterialTheme.typography.labelLarge)
                 }
             }
         }
@@ -175,9 +176,9 @@ fun EmptyView(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 32.dp),
+            .padding(horizontal = AppSpacing.xl, vertical = AppSpacing.xl),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)
     ) {
         Box(
             Modifier
@@ -207,13 +208,11 @@ fun EmptyView(
             )
         }
         if (actionLabel != null && onAction != null) {
-            Spacer(Modifier.height(4.dp))
-            OutlinedButton(
-                onClick = onAction,
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-            ) {
-                Text(actionLabel)
-            }
+            Spacer(Modifier.height(AppSpacing.xs))
+            AppSecondaryButton(
+                text = actionLabel,
+                onClick = onAction
+            )
         }
     }
 }
@@ -227,24 +226,13 @@ fun LoadMoreButton(
 ) {
     val loadingMoreDesc = stringResource(R.string.common_loading_more)
     Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        OutlinedButton(
+        AppSecondaryButton(
+            text = if (loading) stringResource(R.string.common_loading) else label,
             onClick = onClick,
-            enabled = !loading,
+            loading = loading,
             modifier = Modifier
                 .fillMaxWidth()
-                .defaultMinSize(minHeight = 48.dp)
                 .semantics { contentDescription = if (loading) loadingMoreDesc else label }
-        ) {
-            if (loading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.common_loading))
-            } else {
-                Text(label)
-            }
-        }
+        )
     }
 }

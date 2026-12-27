@@ -3,9 +3,7 @@ package com.example
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.TrendingUp
 import androidx.compose.material.icons.filled.Add
@@ -18,8 +16,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.ui.AppCard
+import com.example.ui.AppConfirmDialog
+import com.example.ui.AppDateField
+import com.example.ui.AppFormDialog
+import com.example.ui.AppIconButton
+import com.example.ui.AppShapes
+import com.example.ui.AppSpacing
+import com.example.ui.AppTextField
 
 @Composable
 fun ProgressScreen(vm: AppVM, user: User) {
@@ -68,14 +75,14 @@ fun ProgressScreen(vm: AppVM, user: User) {
             err != null && students.isEmpty() && records.isEmpty() -> ErrorView(err, onRetry = { vm.retrySync() })
             else -> Column(Modifier.fillMaxSize()) {
                 if (err != null) {
-                    ErrorBanner(err, onRetry = { vm.retrySync() }, modifier = Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp))
+                    ErrorBanner(err, onRetry = { vm.retrySync() }, modifier = Modifier.padding(AppSpacing.lg, AppSpacing.md, AppSpacing.lg, 0.dp))
                 }
                 if (teacher && students.isNotEmpty()) {
-                    Box(Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp)) {
+                    Box(Modifier.padding(AppSpacing.lg, AppSpacing.md, AppSpacing.lg, 0.dp)) {
                         StudentPicker(students, selectedStudent, allowAll = true) { selectedStudent = it }
                     }
                 } else if (!teacher && user.children().size > 1) {
-                    Box(Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp)) {
+                    Box(Modifier.padding(AppSpacing.lg, AppSpacing.md, AppSpacing.lg, 0.dp)) {
                         ChildPicker(vm, user, students, allowAll = true)
                     }
                 }
@@ -94,12 +101,12 @@ fun ProgressScreen(vm: AppVM, user: User) {
                 } else {
                     LazyColumn(
                         Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        contentPadding = PaddingValues(AppSpacing.lg),
+                        verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)
                     ) {
                         if (testCount > 0) {
                             item {
-                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(AppSpacing.md)) {
                                     StatCard(
                                         stringResource(R.string.progress_tests_count),
                                         testCount.toString(),
@@ -118,23 +125,24 @@ fun ProgressScreen(vm: AppVM, user: User) {
                             val scoreText = if (isScore) formatProgressScore(rec.marks, rec.maxMarks) else ""
                             val pct = if (isScore) ((rec.marks * 100.0) / rec.maxMarks).toInt() else null
                             val showStudent = (teacher && selectedStudent == null) || (!teacher && user.allKids)
-                            Card(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .testTag("progress_card_${rec.id}")
+                            AppCard(
+                                modifier = Modifier.testTag("progress_card_${rec.id}"),
+                                contentPadding = PaddingValues(
+                                    start = AppSpacing.md,
+                                    top = AppSpacing.md,
+                                    bottom = AppSpacing.md,
+                                    end = if (teacher) AppSpacing.xs else AppSpacing.md
+                                )
                             ) {
-                                Row(
-                                    Modifier.padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = if (teacher) 4.dp else 12.dp),
-                                    verticalAlignment = Alignment.Top
-                                ) {
+                                Row(verticalAlignment = Alignment.Top) {
                                     Icon(
                                         if (isScore) Icons.AutoMirrored.Outlined.TrendingUp else Icons.Outlined.Notes,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.padding(top = 2.dp).size(22.dp)
                                     )
-                                    Spacer(Modifier.width(12.dp))
-                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Spacer(Modifier.width(AppSpacing.md))
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AppSpacing.xs)) {
                                         Row(
                                             Modifier.fillMaxWidth(),
                                             verticalAlignment = Alignment.CenterVertically,
@@ -145,7 +153,7 @@ fun ProgressScreen(vm: AppVM, user: User) {
                                                 style = MaterialTheme.typography.titleMedium,
                                                 modifier = Modifier.weight(1f)
                                             )
-                                            Spacer(Modifier.width(8.dp))
+                                            Spacer(Modifier.width(AppSpacing.sm))
                                             if (isScore) {
                                                 val good = (pct ?: 0) >= 60
                                                 StatusChip(
@@ -175,16 +183,13 @@ fun ProgressScreen(vm: AppVM, user: User) {
                                         }
                                     }
                                     if (teacher) {
-                                        IconButton(
-                                            onClick = { toDelete = rec },
-                                            modifier = Modifier.testTag("delete_progress_${rec.id}")
-                                        ) {
-                                            Icon(
-                                                Icons.Outlined.Delete,
-                                                contentDescription = stringResource(R.string.progress_delete_desc, rec.title),
-                                                tint = MaterialTheme.colorScheme.error
-                                            )
-                                        }
+                                        AppIconButton(
+                                            icon = Icons.Outlined.Delete,
+                                            contentDescription = stringResource(R.string.progress_delete_desc, rec.title),
+                                            tint = MaterialTheme.colorScheme.error,
+                                            testTag = "delete_progress_${rec.id}",
+                                            onClick = { toDelete = rec }
+                                        )
                                     }
                                 }
                             }
@@ -199,7 +204,7 @@ fun ProgressScreen(vm: AppVM, user: User) {
                 onClick = { showAdd = true },
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(16.dp)
+                    .padding(AppSpacing.lg)
                     .testTag("add_progress_fab")
             ) {
                 Icon(Icons.Default.Add, contentDescription = stringResource(R.string.progress_add))
@@ -211,37 +216,25 @@ fun ProgressScreen(vm: AppVM, user: User) {
         AddProgressDialog(
             students = students,
             initialStudentId = selectedStudent ?: students.firstOrNull()?.id,
-            onSave = { rec ->
-                vm.addProgress(rec)
-                showAdd = false
+            onSave = { rec, onDone ->
+                vm.addProgress(rec) { ok ->
+                    onDone(ok)
+                    if (ok) showAdd = false
+                }
             },
             onDismiss = { showAdd = false }
         )
     }
 
     toDelete?.let { rec ->
-        AlertDialog(
-            onDismissRequest = { toDelete = null },
-            title = { Text(stringResource(R.string.progress_delete_title)) },
-            text = { Text(stringResource(R.string.progress_delete_body, rec.title, studentName(rec.studentId))) },
-            confirmButton = {
-                TextButton(
-                    onClick = { vm.deleteProgress(rec); toDelete = null },
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("confirm_delete_progress")
-                ) {
-                    Text(stringResource(R.string.common_delete), color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { toDelete = null },
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                ) {
-                    Text(stringResource(R.string.common_cancel))
-                }
-            }
+        AppConfirmDialog(
+            title = stringResource(R.string.progress_delete_title),
+            message = stringResource(R.string.progress_delete_body, rec.title, studentName(rec.studentId)),
+            confirmLabel = stringResource(R.string.common_delete),
+            destructive = true,
+            confirmTestTag = "confirm_delete_progress",
+            onConfirm = { vm.deleteProgress(rec); toDelete = null },
+            onDismiss = { toDelete = null }
         )
     }
 }
@@ -250,7 +243,7 @@ fun ProgressScreen(vm: AppVM, user: User) {
 private fun AddProgressDialog(
     students: List<Student>,
     initialStudentId: String?,
-    onSave: (ProgressRecord) -> Unit,
+    onSave: (ProgressRecord, (Boolean) -> Unit) -> Unit,
     onDismiss: () -> Unit
 ) {
     val ctx = LocalContext.current
@@ -261,143 +254,160 @@ private fun AddProgressDialog(
     var marksText by remember { mutableStateOf("") }
     var maxText by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
-    var err by remember { mutableStateOf<String?>(null) }
+    var studentError by remember { mutableStateOf<String?>(null) }
+    var titleError by remember { mutableStateOf<String?>(null) }
+    var marksError by remember { mutableStateOf<String?>(null) }
+    var maxError by remember { mutableStateOf<String?>(null) }
+    var noteError by remember { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.progress_add)) },
-        text = {
-            Column(
-                Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                StudentPicker(students, sid, allowAll = false) { sid = it; err = null }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = isScore,
-                        onClick = { isScore = true; err = null },
-                        label = { Text(stringResource(R.string.progress_type_score)) },
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("progress_type_score")
-                    )
-                    FilterChip(
-                        selected = !isScore,
-                        onClick = { isScore = false; err = null },
-                        label = { Text(stringResource(R.string.progress_type_note)) },
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("progress_type_note")
-                    )
+    AppFormDialog(
+        title = stringResource(R.string.progress_add),
+        confirmLabel = stringResource(R.string.common_save),
+        busy = saving,
+        confirmTestTag = "save_progress_button",
+        onConfirm = {
+            val chosen = sid
+            val cleanTitle = title.trim()
+            val cleanNote = note.trim()
+            var valid = true
+            if (chosen.isNullOrBlank()) {
+                studentError = ctx.getString(R.string.progress_err_student)
+                valid = false
+            }
+            if (cleanTitle.isBlank()) {
+                titleError = ctx.getString(R.string.progress_err_title)
+                valid = false
+            }
+            if (isScore) {
+                val m = marksText.toDoubleOrNull()
+                val mx = maxText.toDoubleOrNull()
+                if (m == null || mx == null || mx <= 0.0 || mx > 10000.0 || m < 0.0 || m > mx) {
+                    marksError = ctx.getString(R.string.progress_err_marks)
+                    maxError = if (mx == null || mx <= 0.0 || mx > 10000.0) ctx.getString(R.string.progress_err_marks) else null
+                    valid = false
                 }
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { if (it.length <= 120) { title = it; err = null } },
-                    label = { Text(stringResource(R.string.progress_title_label)) },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("progress_title_input")
-                )
-                DateField(stringResource(R.string.att_date_label), date, { date = it })
-                if (isScore) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = marksText,
-                            onValueChange = { marksText = it; err = null },
-                            label = { Text(stringResource(R.string.progress_marks_label)) },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("progress_marks_input")
+                if (valid && chosen != null && m != null && mx != null) {
+                    saving = true
+                    onSave(
+                        ProgressRecord(
+                            studentId = chosen,
+                            title = cleanTitle,
+                            date = date,
+                            marks = m,
+                            maxMarks = mx,
+                            note = cleanNote
                         )
-                        OutlinedTextField(
-                            value = maxText,
-                            onValueChange = { maxText = it; err = null },
-                            label = { Text(stringResource(R.string.progress_max_marks_label)) },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("progress_max_marks_input")
-                        )
-                    }
+                    ) { saving = false }
                 }
-                OutlinedTextField(
-                    value = note,
-                    onValueChange = { if (it.length <= 1000) { note = it; err = null } },
-                    label = { Text(stringResource(R.string.progress_note_label)) },
-                    minLines = 2,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("progress_note_input")
-                )
-                err?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            } else {
+                if (cleanNote.isBlank()) {
+                    noteError = ctx.getString(R.string.progress_err_note)
+                    valid = false
+                }
+                if (valid && chosen != null) {
+                    saving = true
+                    onSave(
+                        ProgressRecord(
+                            studentId = chosen,
+                            title = cleanTitle,
+                            date = date,
+                            marks = 0.0,
+                            maxMarks = 0.0,
+                            note = cleanNote
+                        )
+                    ) { saving = false }
+                }
             }
         },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    val chosen = sid
-                    val cleanTitle = title.trim()
-                    val cleanNote = note.trim()
-                    if (chosen.isNullOrBlank()) {
-                        err = ctx.getString(R.string.progress_err_student)
-                        return@TextButton
-                    }
-                    if (cleanTitle.isBlank()) {
-                        err = ctx.getString(R.string.progress_err_title)
-                        return@TextButton
-                    }
-                    if (isScore) {
-                        val m = marksText.toDoubleOrNull()
-                        val mx = maxText.toDoubleOrNull()
-                        if (m == null || mx == null || mx <= 0.0 || mx > 10000.0 || m < 0.0 || m > mx) {
-                            err = ctx.getString(R.string.progress_err_marks)
-                            return@TextButton
-                        }
-                        onSave(
-                            ProgressRecord(
-                                studentId = chosen,
-                                title = cleanTitle,
-                                date = date,
-                                marks = m,
-                                maxMarks = mx,
-                                note = cleanNote
-                            )
-                        )
-                    } else {
-                        if (cleanNote.isBlank()) {
-                            err = ctx.getString(R.string.progress_err_note)
-                            return@TextButton
-                        }
-                        onSave(
-                            ProgressRecord(
-                                studentId = chosen,
-                                title = cleanTitle,
-                                date = date,
-                                marks = 0.0,
-                                maxMarks = 0.0,
-                                note = cleanNote
-                            )
-                        )
-                    }
-                },
+        onDismiss = onDismiss
+    ) {
+        StudentPicker(
+            students = students,
+            selected = sid,
+            allowAll = false,
+            error = studentError,
+            onSelect = { sid = it; studentError = null }
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
+            FilterChip(
+                selected = isScore,
+                onClick = { isScore = true; marksError = null; maxError = null; noteError = null },
+                enabled = !saving,
+                shape = AppShapes.chip,
+                label = { Text(stringResource(R.string.progress_type_score)) },
                 modifier = Modifier
-                    .defaultMinSize(minHeight = 48.dp)
-                    .testTag("save_progress_button")
-            ) {
-                Text(stringResource(R.string.common_save))
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-            ) {
-                Text(stringResource(R.string.common_cancel))
+                    .defaultMinSize(minHeight = AppSpacing.touchTarget)
+                    .testTag("progress_type_score")
+            )
+            FilterChip(
+                selected = !isScore,
+                onClick = { isScore = false; marksError = null; maxError = null; noteError = null },
+                enabled = !saving,
+                shape = AppShapes.chip,
+                label = { Text(stringResource(R.string.progress_type_note)) },
+                modifier = Modifier
+                    .defaultMinSize(minHeight = AppSpacing.touchTarget)
+                    .testTag("progress_type_note")
+            )
+        }
+        AppTextField(
+            value = title,
+            onValueChange = { if (it.length <= 120) { title = it; titleError = null } },
+            label = stringResource(R.string.progress_title_label),
+            error = titleError,
+            enabled = !saving,
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+            testTag = "progress_title_input"
+        )
+        AppDateField(
+            label = stringResource(R.string.att_date_label),
+            value = date,
+            onChange = { date = it },
+            enabled = !saving
+        )
+        if (isScore) {
+            Row(horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
+                AppTextField(
+                    value = marksText,
+                    onValueChange = { marksText = it; marksError = null },
+                    label = stringResource(R.string.progress_marks_label),
+                    error = marksError,
+                    enabled = !saving,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Decimal,
+                        imeAction = ImeAction.Next
+                    ),
+                    modifier = Modifier.weight(1f),
+                    testTag = "progress_marks_input"
+                )
+                AppTextField(
+                    value = maxText,
+                    onValueChange = { maxText = it; maxError = null; marksError = null },
+                    label = stringResource(R.string.progress_max_marks_label),
+                    error = maxError,
+                    enabled = !saving,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Decimal,
+                        imeAction = ImeAction.Next
+                    ),
+                    modifier = Modifier.weight(1f),
+                    testTag = "progress_max_marks_input"
+                )
             }
         }
-    )
+        AppTextField(
+            value = note,
+            onValueChange = { if (it.length <= 1000) { note = it; noteError = null } },
+            label = stringResource(R.string.progress_note_label),
+            error = noteError,
+            enabled = !saving,
+            singleLine = false,
+            minLines = 2,
+            testTag = "progress_note_input"
+        )
+    }
 }

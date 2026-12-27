@@ -58,6 +58,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.ui.AppIconButton
+import com.example.ui.AppSpacing
 import kotlinx.coroutines.launch
 
 private data class NavItem(
@@ -179,13 +181,13 @@ fun MainShell(vm: AppVM, user: User) {
         drawerContent = {
             ModalDrawerSheet {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                Column(Modifier.padding(20.dp)) {
+                Column(Modifier.padding(AppSpacing.lg)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         AppLogo(40.dp)
-                        Spacer(Modifier.width(12.dp))
+                        Spacer(Modifier.width(AppSpacing.md))
                         Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge)
                     }
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(AppSpacing.sm))
                     Text(user.name, style = MaterialTheme.typography.bodyLarge)
                     Text(
                         stringResource(if (teacher) R.string.role_teacher else R.string.role_parent),
@@ -194,7 +196,7 @@ fun MainShell(vm: AppVM, user: User) {
                     )
                 }
                 HorizontalDivider()
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(AppSpacing.sm))
                 items.forEach { item ->
                     val selected = screen == item.key
                     NavigationDrawerItem(
@@ -214,7 +216,7 @@ fun MainShell(vm: AppVM, user: User) {
                         modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                     )
                 }
-                HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                HorizontalDivider(Modifier.padding(vertical = AppSpacing.sm))
                 NavigationDrawerItem(
                     icon = { Icon(Icons.Outlined.Language, contentDescription = null) },
                     label = { Text("${stringResource(R.string.language_menu)}: ${currentLang.nativeName}") },
@@ -253,7 +255,7 @@ fun MainShell(vm: AppVM, user: User) {
                     },
                     modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding)
                 )
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(AppSpacing.md))
                 }
             }
         }
@@ -265,9 +267,12 @@ fun MainShell(vm: AppVM, user: User) {
                     TopAppBar(
                         title = { Text(title) },
                         navigationIcon = {
-                            IconButton(onClick = { scope.launch { drawer.open() } }) {
-                                Icon(Icons.Default.Menu, contentDescription = stringResource(R.string.nav_open_menu))
-                            }
+                            AppIconButton(
+                                icon = Icons.Default.Menu,
+                                contentDescription = stringResource(R.string.nav_open_menu),
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                onClick = { scope.launch { drawer.open() } }
+                            )
                         }
                     )
                 }

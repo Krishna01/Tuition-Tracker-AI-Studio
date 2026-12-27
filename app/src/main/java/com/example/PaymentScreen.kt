@@ -9,6 +9,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AttachFile
@@ -23,7 +24,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import com.example.ui.AppAmountField
+import com.example.ui.AppCard
+import com.example.ui.AppPrimaryButton
+import com.example.ui.AppSecondaryButton
+import com.example.ui.AppSpacing
+import com.example.ui.AppTextButton
+import com.example.ui.AppTextField
 
 @Composable
 fun PaymentScreen(vm: AppVM, user: User) {
@@ -54,8 +63,8 @@ fun PaymentScreen(vm: AppVM, user: User) {
     }
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(AppSpacing.lg),
+        verticalArrangement = Arrangement.spacedBy(AppSpacing.md)
     ) {
         if (err != null) ErrorBanner(err, onRetry = { vm.retrySync() })
         ClaimsInbox(vm)
@@ -69,23 +78,70 @@ private fun UpiSetup(vm: AppVM, upi: UpiSettings) {
     var id by remember(upi) { mutableStateOf(upi.upiId) }
     var name by remember(upi) { mutableStateOf(upi.payeeName) }
     var centre by remember(upi) { mutableStateOf(upi.centreName) }
-    var err by remember { mutableStateOf<String?>(null) }
-    val invalidUpiErr = stringResource(R.string.pay_err_upi)
+    var upiError by remember { mutableStateOf<String?>(null) }
+    var nameError by remember { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    val errUpiId = stringResource(R.string.pay_err_upi_id)
+    val errPayeeName = stringResource(R.string.pay_err_payee_name)
 
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    AppCard {
         Text(stringResource(R.string.pay_setup_title), style = MaterialTheme.typography.titleMedium)
-        OutlinedTextField(centre, { centre = it }, label = { Text(stringResource(R.string.pay_centre_name)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        Text(stringResource(R.string.pay_upi_hint), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        OutlinedTextField(id, { id = it }, label = { Text(stringResource(R.string.pay_upi_id)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(name, { name = it }, label = { Text(stringResource(R.string.pay_payee_name)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        err?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        Button(
-            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+        AppTextField(
+            value = centre,
+            onValueChange = { centre = it },
+            label = stringResource(R.string.pay_centre_name),
+            enabled = !saving,
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
+        )
+        Text(
+            stringResource(R.string.pay_upi_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        AppTextField(
+            value = id,
+            onValueChange = { id = it; upiError = null },
+            label = stringResource(R.string.pay_upi_id),
+            error = upiError,
+            enabled = !saving,
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Email,
+                imeAction = ImeAction.Next
+            )
+        )
+        AppTextField(
+            value = name,
+            onValueChange = { name = it; nameError = null },
+            label = stringResource(R.string.pay_payee_name),
+            error = nameError,
+            enabled = !saving,
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done)
+        )
+        AppPrimaryButton(
+            text = if (saving) stringResource(R.string.setup_please_wait) else stringResource(R.string.common_save),
+            loading = saving,
+            modifier = Modifier.fillMaxWidth(),
             onClick = {
-                if (!id.contains("@") || name.isBlank()) err = invalidUpiErr
-                else { err = null; vm.saveUpi(id.trim(), name.trim(), centre.trim()) }
+                val cleanId = id.trim()
+                val cleanName = name.trim()
+                var valid = true
+                if (!cleanId.contains("@")) {
+                    upiError = errUpiId
+                    valid = false
+                }
+                if (cleanName.isBlank()) {
+                    nameError = errPayeeName
+                    valid = false
+                }
+                if (valid) {
+                    saving = true
+                    vm.saveUpi(cleanId, cleanName, centre.trim()) { saving = false }
+                }
             }
-        ) { Text(stringResource(R.string.common_save)) }
+        )
         Text(
             stringResource(R.string.pay_teacher_after_hint),
             style = MaterialTheme.typography.labelMedium,
@@ -109,36 +165,40 @@ internal fun PaySection(vm: AppVM, s: Student, due: Double, upi: UpiSettings) {
         anyUpiLabel to null
     )
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
         Text(stringResource(R.string.pay_online_title), style = MaterialTheme.typography.titleMedium)
         if (upi.upiId.isBlank()) {
             Text(stringResource(R.string.pay_not_set_up), color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
-            Text(stringResource(R.string.pay_paying_to, upi.payeeName, upi.upiId))
-            OutlinedTextField(amount, { amount = it; err = null }, label = { Text(stringResource(R.string.fees_amount_inr)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            err?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            Text(stringResource(R.string.pay_paying_to, upi.payeeName, upi.upiId), style = MaterialTheme.typography.bodyMedium)
+            AppAmountField(
+                value = amount,
+                onValueChange = { amount = it; err = null },
+                label = stringResource(R.string.fees_amount_inr),
+                error = err,
+                imeAction = ImeAction.Done
+            )
             apps.forEach { (label, pkg) ->
-                Button(
-                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+                AppPrimaryButton(
+                    text = stringResource(R.string.pay_with_app, label),
+                    modifier = Modifier.fillMaxWidth(),
                     onClick = {
                         val a = amount.toDoubleOrNull()
                         if (a == null || a <= 0) err = errAmount
                         else payUpi(ctx, pkg, upi, a, upiNote)
                     }
-                ) { Text(stringResource(R.string.pay_with_app, label)) }
+                )
             }
-            OutlinedButton(
-                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+            AppSecondaryButton(
+                text = stringResource(R.string.pay_copy_upi),
+                icon = Icons.Outlined.ContentCopy,
+                modifier = Modifier.fillMaxWidth(),
                 onClick = {
                     val clip = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     clip.setPrimaryClip(ClipData.newPlainText("UPI ID", upi.upiId))
                     Toast.makeText(ctx, ctx.getString(R.string.pay_upi_copied), Toast.LENGTH_SHORT).show()
                 }
-            ) {
-                Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.pay_copy_upi))
-            }
+            )
             Text(
                 stringResource(R.string.pay_upi_fallback_hint),
                 style = MaterialTheme.typography.labelMedium,
@@ -159,42 +219,66 @@ private fun ClaimForm(vm: AppVM, s: Student, amount0: String) {
     var note by remember { mutableStateOf("") }
     var proof by remember { mutableStateOf<Uri?>(null) }
     var err by remember { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { if (it != null) proof = it }
     val ctx = LocalContext.current
     val info = remember(proof) { proof?.let { fileInfo(ctx, it) } }
     val errAmount = stringResource(R.string.claim_err_amount)
 
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.claim_form_title), style = MaterialTheme.typography.titleMedium)
-            OutlinedTextField(amount, { amount = it }, label = { Text(stringResource(R.string.claim_amount_paid)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(note, { note = it }, label = { Text(stringResource(R.string.claim_note_opt)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedButton(
-                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
-                onClick = { picker.launch(arrayOf("image/*", "application/pdf")) }
-            ) {
-                Icon(Icons.Outlined.AttachFile, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(if (proof == null) R.string.claim_attach_proof else R.string.claim_change_attachment))
-            }
-            info?.let { FileDetails(it) { proof = null } }
-            err?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            Button(
-                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
-                enabled = info == null || fileProblem(ctx, info) == null,
-                onClick = {
-                    val a = amount.toDoubleOrNull()
-                    if (a == null || a <= 0) err = errAmount
-                    else { err = null; vm.submitClaim(s.id, a, note.trim(), proof); proof = null; note = "" }
+    AppCard {
+        Text(stringResource(R.string.claim_form_title), style = MaterialTheme.typography.titleMedium)
+        AppAmountField(
+            value = amount,
+            onValueChange = { amount = it; err = null },
+            label = stringResource(R.string.claim_amount_paid),
+            error = err,
+            enabled = !saving,
+            imeAction = ImeAction.Next
+        )
+        AppTextField(
+            value = note,
+            onValueChange = { note = it },
+            label = stringResource(R.string.claim_note_opt),
+            enabled = !saving,
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done)
+        )
+        AppSecondaryButton(
+            text = stringResource(if (proof == null) R.string.claim_attach_proof else R.string.claim_change_attachment),
+            icon = Icons.Outlined.AttachFile,
+            enabled = !saving,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = { picker.launch(arrayOf("image/*", "application/pdf")) }
+        )
+        info?.let { FileDetails(it) { if (!saving) proof = null } }
+        AppPrimaryButton(
+            text = if (saving) stringResource(R.string.setup_please_wait) else stringResource(R.string.claim_submit),
+            loading = saving,
+            enabled = (info == null || fileProblem(ctx, info) == null) && !saving,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                val a = amount.toDoubleOrNull()
+                if (a == null || a <= 0) {
+                    err = errAmount
+                } else {
+                    err = null
+                    saving = true
+                    vm.submitClaim(s.id, a, note.trim(), proof) { ok ->
+                        saving = false
+                        if (ok) {
+                            proof = null
+                            note = ""
+                        }
+                    }
                 }
-            ) { Text(stringResource(R.string.claim_submit)) }
-        }
+            }
+        )
     }
     if (claims.isNotEmpty()) {
         Text(stringResource(R.string.claim_your_submissions), style = MaterialTheme.typography.titleSmall)
         claims.forEach { c ->
-            Card(Modifier.fillMaxWidth()) {
-                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            AppCard(contentPadding = PaddingValues(AppSpacing.md)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("${inr(c.amount)} • ${c.date}", style = MaterialTheme.typography.titleMedium)
                         if (c.note.isNotBlank()) Text(c.note, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -237,29 +321,28 @@ private fun ClaimsInbox(vm: AppVM) {
         )
     }
     pending.forEach { c ->
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(12.dp)) {
-                Text("${students.find { it.id == c.studentId }?.name ?: unknown} • ${inr(c.amount)} • ${prettyDate(c.date)}", style = MaterialTheme.typography.titleSmall)
-                if (c.note.isNotBlank()) Text(c.note)
-                if (c.proofName.isNotBlank()) {
-                    TextButton(
-                        onClick = { vm.openClaimProof(c) },
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                    ) { Text(stringResource(R.string.claim_view_attachment)) }
-                }
-                val busy = c.id in busyClaimIds
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = { vm.confirmClaim(c) },
-                        enabled = !busy,
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                    ) { Text(stringResource(R.string.claim_confirm_record)) }
-                    OutlinedButton(
-                        onClick = { vm.rejectClaim(c) },
-                        enabled = !busy,
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                    ) { Text(stringResource(R.string.claim_reject)) }
-                }
+        AppCard(contentPadding = PaddingValues(AppSpacing.md)) {
+            Text("${students.find { it.id == c.studentId }?.name ?: unknown} • ${inr(c.amount)} • ${prettyDate(c.date)}", style = MaterialTheme.typography.titleSmall)
+            if (c.note.isNotBlank()) Text(c.note, style = MaterialTheme.typography.bodyMedium)
+            if (c.proofName.isNotBlank()) {
+                AppTextButton(
+                    text = stringResource(R.string.claim_view_attachment),
+                    onClick = { vm.openClaimProof(c) }
+                )
+            }
+            val busy = c.id in busyClaimIds
+            Row(horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
+                AppPrimaryButton(
+                    text = stringResource(R.string.claim_confirm_record),
+                    loading = busy,
+                    enabled = !busy,
+                    onClick = { vm.confirmClaim(c) }
+                )
+                AppSecondaryButton(
+                    text = stringResource(R.string.claim_reject),
+                    enabled = !busy,
+                    onClick = { vm.rejectClaim(c) }
+                )
             }
         }
     }

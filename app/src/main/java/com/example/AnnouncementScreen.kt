@@ -3,6 +3,7 @@ package com.example
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
@@ -13,7 +14,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import com.example.ui.AppCard
+import com.example.ui.AppConfirmDialog
+import com.example.ui.AppDateField
+import com.example.ui.AppFormDialog
+import com.example.ui.AppIconButton
+import com.example.ui.AppSecondaryButton
+import com.example.ui.AppSpacing
+import com.example.ui.AppTextField
 
 @Composable
 fun AnnouncementScreen(vm: AppVM, user: User) {
@@ -37,7 +47,7 @@ fun AnnouncementScreen(vm: AppVM, user: User) {
         when {
             loading && all.isEmpty() -> LoadingView(stringResource(R.string.ann_loading))
             err != null && all.isEmpty() -> ErrorView(err, onRetry = { vm.retrySync() })
-            else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(AppSpacing.lg), verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
                 if (err != null) item { ErrorBanner(err, onRetry = { vm.retrySync() }) }
                 if (list.isEmpty()) item {
                     EmptyView(
@@ -49,11 +59,18 @@ fun AnnouncementScreen(vm: AppVM, user: User) {
                     )
                 }
                 items(list, key = { it.id }) { a ->
-                    Card(Modifier.fillMaxWidth()) {
-                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.Top) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    AppCard(
+                        contentPadding = PaddingValues(
+                            start = AppSpacing.md,
+                            top = AppSpacing.md,
+                            bottom = AppSpacing.md,
+                            end = if (teacher) AppSpacing.xs else AppSpacing.md
+                        )
+                    ) {
+                        Row(verticalAlignment = Alignment.Top) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AppSpacing.xs)) {
                                 Text(a.title, style = MaterialTheme.typography.titleMedium)
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
                                     Text(prettyDate(a.date), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     if (teacher && a.audience != "ALL") {
                                         StatusChip(
@@ -70,10 +87,15 @@ fun AnnouncementScreen(vm: AppVM, user: User) {
                                         }
                                     }
                                 }
-                                Text(a.body)
+                                Text(a.body, style = MaterialTheme.typography.bodyMedium)
                             }
-                            if (teacher) IconButton(onClick = { deleteTarget = a }) {
-                                Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.ann_delete_desc, a.title))
+                            if (teacher) {
+                                AppIconButton(
+                                    icon = Icons.Default.Delete,
+                                    contentDescription = stringResource(R.string.ann_delete_desc, a.title),
+                                    tint = MaterialTheme.colorScheme.error,
+                                    onClick = { deleteTarget = a }
+                                )
                             }
                         }
                     }
@@ -90,78 +112,102 @@ fun AnnouncementScreen(vm: AppVM, user: User) {
                 item { Spacer(Modifier.height(72.dp)) }
             }
         }
-        if (teacher) FloatingActionButton(onClick = { show = true }, modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
-            Icon(Icons.Default.Add, contentDescription = stringResource(R.string.ann_new))
+        if (teacher) {
+            FloatingActionButton(
+                onClick = { show = true },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(AppSpacing.lg)
+            ) {
+                Icon(Icons.Default.Add, contentDescription = stringResource(R.string.ann_new))
+            }
         }
     }
 
     if (show) {
         var t by remember { mutableStateOf("") }
+        var titleError by remember { mutableStateOf<String?>(null) }
         var b by remember { mutableStateOf("") }
         var aud by remember { mutableStateOf("ALL") }
         var menu by remember { mutableStateOf(false) }
         var until by remember { mutableStateOf("") }
+        var saving by remember { mutableStateOf(false) }
         val options = listOf("ALL") +
             students.map { it.grade }.filter { it.isNotBlank() }.distinct().sorted().map { "class:$it" } +
             students.map { it.batchTime }.filter { it.isNotBlank() }.distinct().sorted().map { "batch:$it" }
-        AlertDialog(
-            onDismissRequest = { show = false },
-            title = { Text(stringResource(R.string.ann_new)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(t, { t = it }, label = { Text(stringResource(R.string.ann_title)) }, singleLine = true)
-                    OutlinedTextField(b, { b = it }, label = { Text(stringResource(R.string.ann_message)) }, minLines = 3)
-                    Box {
-                        OutlinedButton(
-                            onClick = { menu = true },
-                            modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
-                        ) { Text(stringResource(R.string.ann_send_to, audienceLabel(ctx, aud))) }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            options.forEach { o ->
-                                DropdownMenuItem(text = { Text(audienceLabel(ctx, o)) }, onClick = { aud = o; menu = false })
-                            }
-                        }
+        AppFormDialog(
+            title = stringResource(R.string.ann_new),
+            confirmLabel = stringResource(R.string.ann_post),
+            busy = saving,
+            onConfirm = {
+                val clean = t.trim()
+                if (clean.isBlank()) {
+                    titleError = ctx.getString(R.string.ann_err_title)
+                } else {
+                    titleError = null
+                    saving = true
+                    vm.addAnnouncement(clean, b.trim(), aud, until) { ok ->
+                        saving = false
+                        if (ok) show = false
                     }
-                    DateField(stringResource(R.string.ann_valid_until_opt), until, { until = it }, allowClear = true)
-                    Text(stringResource(R.string.ann_valid_hint), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
-            confirmButton = {
-                TextButton(
-                    onClick = { if (t.isNotBlank()) { vm.addAnnouncement(t.trim(), b.trim(), aud, until); show = false } },
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                ) { Text(stringResource(R.string.ann_post)) }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { show = false },
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                ) { Text(stringResource(R.string.common_cancel)) }
+            onDismiss = { show = false }
+        ) {
+            AppTextField(
+                value = t,
+                onValueChange = { t = it; titleError = null },
+                label = stringResource(R.string.ann_title),
+                error = titleError,
+                enabled = !saving,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
+            )
+            AppTextField(
+                value = b,
+                onValueChange = { b = it },
+                label = stringResource(R.string.ann_message),
+                enabled = !saving,
+                singleLine = false,
+                minLines = 3
+            )
+            Box {
+                AppSecondaryButton(
+                    text = stringResource(R.string.ann_send_to, audienceLabel(ctx, aud)),
+                    enabled = !saving,
+                    onClick = { menu = true },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    options.forEach { o ->
+                        DropdownMenuItem(text = { Text(audienceLabel(ctx, o)) }, onClick = { aud = o; menu = false })
+                    }
+                }
             }
-        )
+            AppDateField(
+                label = stringResource(R.string.ann_valid_until_opt),
+                value = until,
+                onChange = { until = it },
+                allowClear = true,
+                enabled = !saving
+            )
+            Text(
+                stringResource(R.string.ann_valid_hint),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 
     deleteTarget?.let { target ->
-        AlertDialog(
-            onDismissRequest = { deleteTarget = null },
-            title = { Text(stringResource(R.string.ann_delete_title)) },
-            text = { Text(stringResource(R.string.ann_delete_body, target.title)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        vm.deleteAnnouncement(target)
-                        deleteTarget = null
-                    },
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                ) { Text(stringResource(R.string.common_delete)) }
+        AppConfirmDialog(
+            title = stringResource(R.string.ann_delete_title),
+            message = stringResource(R.string.ann_delete_body, target.title),
+            confirmLabel = stringResource(R.string.common_delete),
+            destructive = true,
+            onConfirm = {
+                vm.deleteAnnouncement(target)
+                deleteTarget = null
             },
-            dismissButton = {
-                TextButton(
-                    onClick = { deleteTarget = null },
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                ) { Text(stringResource(R.string.common_cancel)) }
-            }
+            onDismiss = { deleteTarget = null }
         )
     }
 }

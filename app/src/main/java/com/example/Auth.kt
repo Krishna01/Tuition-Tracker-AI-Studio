@@ -21,12 +21,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.auth.EmailAuthValidationError
 import com.example.auth.validateEmailRegister
 import com.example.auth.validateEmailSignIn
+import com.example.ui.AppFormDialog
+import com.example.ui.AppPrimaryButton
+import com.example.ui.AppSecondaryButton
+import com.example.ui.AppSpacing
+import com.example.ui.AppTextButton
+import com.example.ui.AppTextField
 
 @Composable
 fun AuthScreen(vm: AppVM) {
@@ -234,59 +241,39 @@ private fun PasswordResetDialog(
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
 
-    AlertDialog(
-        onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text(stringResource(R.string.auth_reset_title)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    stringResource(R.string.auth_reset_body),
-                    style = MaterialTheme.typography.bodyMedium
-                )
-                OutlinedTextField(
-                    value = resetEmail,
-                    onValueChange = { resetEmail = it; err = null },
-                    label = { Text(stringResource(R.string.auth_email_label)) },
-                    singleLine = true,
-                    enabled = !busy,
-                    isError = err != null,
-                    supportingText = err?.let { msg -> { Text(msg) } },
-                    shape = MaterialTheme.shapes.medium,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("auth_reset_email_input")
-                )
+    AppFormDialog(
+        title = stringResource(R.string.auth_reset_title),
+        confirmLabel = stringResource(R.string.auth_reset_send),
+        onConfirm = {
+            err = null
+            busy = true
+            vm.sendPasswordReset(resetEmail) { ok, message ->
+                busy = false
+                if (ok) onSent(message) else err = message
             }
         },
-        confirmButton = {
-            TextButton(
-                enabled = !busy,
-                onClick = {
-                    err = null
-                    busy = true
-                    vm.sendPasswordReset(resetEmail) { ok, message ->
-                        busy = false
-                        if (ok) onSent(message) else err = message
-                    }
-                },
-                modifier = Modifier
-                    .defaultMinSize(minHeight = 48.dp)
-                    .testTag("auth_reset_send_button")
-            ) {
-                Text(stringResource(if (busy) R.string.setup_please_wait else R.string.auth_reset_send))
-            }
-        },
-        dismissButton = {
-            TextButton(
-                enabled = !busy,
-                onClick = onDismiss,
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-            ) {
-                Text(stringResource(R.string.common_cancel))
-            }
-        }
-    )
+        onDismiss = onDismiss,
+        busy = busy,
+        confirmTestTag = "auth_reset_send_button"
+    ) {
+        Text(
+            stringResource(R.string.auth_reset_body),
+            style = MaterialTheme.typography.bodyMedium
+        )
+        AppTextField(
+            value = resetEmail,
+            onValueChange = { resetEmail = it; err = null },
+            label = stringResource(R.string.auth_email_label),
+            error = err,
+            enabled = !busy,
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Email,
+                imeAction = ImeAction.Done
+            ),
+            testTag = "auth_reset_email_input"
+        )
+    }
 }
 
 /** Blocks app access until an email/password account verifies its email address. */
@@ -308,8 +295,8 @@ fun VerifyEmailScreen(vm: AppVM) {
             .fillMaxSize()
             .safeDrawingPadding()
             .verticalScroll(rememberScrollState())
-            .padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+            .padding(AppSpacing.xl),
+        verticalArrangement = Arrangement.spacedBy(AppSpacing.md, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Icon(
@@ -345,8 +332,9 @@ fun VerifyEmailScreen(vm: AppVM) {
                 modifier = fw
             )
         }
-        Spacer(Modifier.height(4.dp))
-        Button(
+        Spacer(Modifier.height(AppSpacing.xs))
+        AppPrimaryButton(
+            text = stringResource(R.string.auth_verify_check),
             onClick = {
                 statusMsg = null
                 checking = true
@@ -359,21 +347,12 @@ fun VerifyEmailScreen(vm: AppVM) {
                 }
             },
             enabled = !busy,
+            loading = checking,
+            testTag = "verify_email_check_button",
             modifier = fw
-                .defaultMinSize(minHeight = 48.dp)
-                .testTag("verify_email_check_button")
-        ) {
-            if (checking) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.onPrimary
-                )
-                Spacer(Modifier.width(10.dp))
-            }
-            Text(stringResource(R.string.auth_verify_check))
-        }
-        OutlinedButton(
+        )
+        AppSecondaryButton(
+            text = stringResource(R.string.auth_verify_resend),
             onClick = {
                 statusMsg = null
                 resending = true
@@ -384,38 +363,23 @@ fun VerifyEmailScreen(vm: AppVM) {
                 }
             },
             enabled = !busy,
+            loading = resending,
+            testTag = "verify_email_resend_button",
             modifier = fw
-                .defaultMinSize(minHeight = 48.dp)
-                .testTag("verify_email_resend_button")
-        ) {
-            if (resending) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp
-                )
-                Spacer(Modifier.width(10.dp))
-            }
-            Text(stringResource(R.string.auth_verify_resend))
-        }
-        TextButton(
+        )
+        AppTextButton(
+            text = stringResource(R.string.setup_different_account),
             onClick = { vm.logout() },
             enabled = !busy,
-            modifier = Modifier
-                .defaultMinSize(minHeight = 48.dp)
-                .testTag("verify_email_sign_out_button")
-        ) {
-            Text(stringResource(R.string.setup_different_account))
-        }
-        TextButton(
+            testTag = "verify_email_sign_out_button"
+        )
+        AppTextButton(
+            text = stringResource(R.string.account_delete_menu),
             onClick = { showDeleteAccount = true },
             enabled = !busy,
-            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-            modifier = Modifier
-                .defaultMinSize(minHeight = 48.dp)
-                .testTag("verify_email_delete_button")
-        ) {
-            Text(stringResource(R.string.account_delete_menu))
-        }
+            destructive = true,
+            testTag = "verify_email_delete_button"
+        )
         LanguageChipButton(
             onClick = { showLang = true },
             currentLabel = currentLang.nativeName
@@ -461,11 +425,11 @@ fun SetupScreen(vm: AppVM) {
             .fillMaxSize()
             .safeDrawingPadding()
             .verticalScroll(rememberScrollState())
-            .padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .padding(AppSpacing.xl),
+        verticalArrangement = Arrangement.spacedBy(AppSpacing.md),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(AppSpacing.xl))
         LanguageChipButton(
             onClick = { showLang = true },
             currentLabel = currentLang.nativeName,
@@ -474,34 +438,40 @@ fun SetupScreen(vm: AppVM) {
         AppLogo(64.dp)
         Text(stringResource(R.string.setup_almost_done), style = MaterialTheme.typography.headlineMedium)
         Text(stringResource(R.string.setup_who_are_you), style = MaterialTheme.typography.titleMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
             FilterChip(
                 selected = role == "TEACHER",
                 onClick = { role = "TEACHER"; code = ""; msg = null },
                 label = { Text(stringResource(R.string.role_teacher)) },
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("role_teacher_chip")
+                modifier = Modifier.defaultMinSize(minHeight = AppSpacing.touchTarget).testTag("role_teacher_chip")
             )
             FilterChip(
                 selected = role == "PARENT",
                 onClick = { role = "PARENT"; code = ""; msg = null },
                 label = { Text(stringResource(R.string.role_parent)) },
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("role_parent_chip")
+                modifier = Modifier.defaultMinSize(minHeight = AppSpacing.touchTarget).testTag("role_parent_chip")
             )
         }
-        OutlinedTextField(
+        AppTextField(
             value = name,
             onValueChange = { name = it },
-            label = { Text(stringResource(R.string.setup_your_name)) },
+            label = stringResource(R.string.setup_your_name),
             singleLine = true,
-            modifier = fw.testTag("setup_name_input")
+            enabled = !busy,
+            keyboardOptions = KeyboardOptions(imeAction = if (role == "PARENT") ImeAction.Next else ImeAction.Done),
+            testTag = "setup_name_input",
+            modifier = fw
         )
         if (role == "PARENT") {
-            OutlinedTextField(
+            AppTextField(
                 value = code,
                 onValueChange = { code = it },
-                label = { Text(stringResource(R.string.setup_parent_code)) },
+                label = stringResource(R.string.setup_parent_code),
                 singleLine = true,
-                modifier = fw.testTag("setup_parent_code_input")
+                enabled = !busy,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                testTag = "setup_parent_code_input",
+                modifier = fw
             )
             Text(
                 stringResource(R.string.setup_parent_hint),
@@ -517,28 +487,35 @@ fun SetupScreen(vm: AppVM) {
                 textAlign = TextAlign.Center
             )
         }
-        msg?.let { Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center) }
-        Button(
-            modifier = fw.defaultMinSize(minHeight = 48.dp).testTag("setup_continue_button"),
-            enabled = !busy,
+        msg?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                textAlign = TextAlign.Center
+            )
+        }
+        AppPrimaryButton(
+            text = stringResource(if (busy) R.string.setup_please_wait else R.string.setup_continue),
             onClick = {
                 msg = null
                 busy = true
                 val cb: (String?) -> Unit = { err -> busy = false; msg = err }
                 if (role == "TEACHER") vm.completeTeacher(name, cb) else vm.completeParent(name, code, cb)
-            }
-        ) {
-            Text(stringResource(if (busy) R.string.setup_please_wait else R.string.setup_continue))
-        }
-        TextButton(
-            onClick = { vm.logout() },
-            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-        ) { Text(stringResource(R.string.setup_different_account)) }
-        TextButton(
+            },
+            loading = busy,
+            testTag = "setup_continue_button",
+            modifier = fw
+        )
+        AppTextButton(
+            text = stringResource(R.string.setup_different_account),
+            onClick = { vm.logout() }
+        )
+        AppTextButton(
+            text = stringResource(R.string.account_delete_menu),
             onClick = { showDeleteAccount = true },
-            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-        ) { Text(stringResource(R.string.account_delete_menu)) }
+            destructive = true
+        )
     }
 
     if (showLang) {

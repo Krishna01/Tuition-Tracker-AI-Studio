@@ -175,6 +175,25 @@ class AppVM(app: Application) : AndroidViewModel(app) {
             }
         }
 
+    internal fun ioResult(
+        path: String? = null,
+        op: OperationType = OperationType.WRITE,
+        onDone: ((Boolean) -> Unit)? = null,
+        block: suspend () -> Boolean
+    ) = viewModelScope.launch {
+        var ok = false
+        try {
+            ok = block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, op, path)
+            message = friendlyErr(e, R.string.common_something_went_wrong)
+        } finally {
+            onDone?.invoke(ok)
+        }
+    }
+
     fun isLoading(loaded: Set<String>, errors: Map<String, String>, vararg sections: String): Boolean =
         sections.any { it !in loaded && it !in errors }
 

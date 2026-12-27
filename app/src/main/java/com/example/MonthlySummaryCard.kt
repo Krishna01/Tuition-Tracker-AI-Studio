@@ -1,7 +1,6 @@
 package com.example
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -21,6 +20,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.ui.AppCard
+import com.example.ui.AppIconButton
+import com.example.ui.AppShapes
+import com.example.ui.AppSpacing
+import com.example.ui.AppTextButton
 
 /** Reusable month picker dialog (year arrows + 12-month grid). */
 @Composable
@@ -39,9 +43,10 @@ fun MonthPickerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
+        shape = AppShapes.dialog,
+        title = { Text(title, style = MaterialTheme.typography.headlineSmall) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.md)) {
                 if (!message.isNullOrBlank()) {
                     Text(message, style = MaterialTheme.typography.bodyMedium)
                 }
@@ -50,33 +55,27 @@ fun MonthPickerDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    IconButton(
+                    AppIconButton(
+                        icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                        contentDescription = stringResource(R.string.month_picker_prev_year),
                         onClick = { displayYear -= 1 },
                         enabled = displayYear > 1990
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                            contentDescription = stringResource(R.string.month_picker_prev_year)
-                        )
-                    }
+                    )
                     Text(
                         displayYear.toString(),
                         style = MaterialTheme.typography.titleMedium
                     )
-                    IconButton(
+                    AppIconButton(
+                        icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = stringResource(R.string.month_picker_next_year),
                         onClick = { displayYear += 1 },
                         enabled = canGoNextYear
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = stringResource(R.string.month_picker_next_year)
-                        )
-                    }
+                    )
                 }
                 for (row in 0 until 3) {
                     Row(
                         Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)
                     ) {
                         for (col in 1..4) {
                             val m = row * 4 + col
@@ -86,6 +85,7 @@ fun MonthPickerDialog(
                                 selected = selected == ym,
                                 onClick = { selected = ym },
                                 enabled = !disabled,
+                                shape = AppShapes.chip,
                                 label = {
                                     Text(
                                         ym.shortMonthName(),
@@ -96,7 +96,7 @@ fun MonthPickerDialog(
                                 },
                                 modifier = Modifier
                                     .weight(1f)
-                                    .defaultMinSize(minHeight = 48.dp)
+                                    .defaultMinSize(minHeight = AppSpacing.touchTarget)
                                     .testTag("month_chip_${ym}")
                             )
                         }
@@ -105,22 +105,17 @@ fun MonthPickerDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            AppTextButton(
+                text = confirmLabel,
                 onClick = { onConfirm(selected) },
-                modifier = Modifier
-                    .defaultMinSize(minHeight = 48.dp)
-                    .testTag("month_picker_confirm")
-            ) {
-                Text(confirmLabel)
-            }
+                testTag = "month_picker_confirm"
+            )
         },
         dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-            ) {
-                Text(stringResource(R.string.common_cancel))
-            }
+            AppTextButton(
+                text = stringResource(R.string.common_cancel),
+                onClick = onDismiss
+            )
         }
     )
 }
@@ -147,98 +142,79 @@ fun MonthlySummaryCard(
     }
     val pickMonthDesc = stringResource(R.string.summary_pick_month_desc)
 
-    Card(
-        Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-    ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    stringResource(R.string.summary_title),
-                    style = MaterialTheme.typography.titleMedium
+    AppCard(contentPadding = PaddingValues(AppSpacing.lg)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                stringResource(R.string.summary_title),
+                style = MaterialTheme.typography.titleMedium
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                AppIconButton(
+                    icon = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                    contentDescription = stringResource(R.string.summary_prev_month),
+                    onClick = { month = month.minusMonths(1) },
+                    testTag = "summary_prev_month"
                 )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = { month = month.minusMonths(1) },
-                        modifier = Modifier.testTag("summary_prev_month")
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                            contentDescription = stringResource(R.string.summary_prev_month)
-                        )
-                    }
-                    TextButton(
-                        onClick = { showPicker = true },
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 48.dp)
-                            .semantics { contentDescription = pickMonthDesc }
-                            .testTag("summary_month_picker")
-                    ) {
-                        Icon(
-                            Icons.Outlined.CalendarMonth,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text("${month.shortMonthName()} ${month.year}")
-                    }
-                    IconButton(
-                        onClick = { month = month.plusMonths(1) },
-                        enabled = month.isBefore(currentMonth),
-                        modifier = Modifier.testTag("summary_next_month")
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = stringResource(R.string.summary_next_month)
-                        )
-                    }
-                }
+                AppTextButton(
+                    text = "${month.shortMonthName()} ${month.year}",
+                    onClick = { showPicker = true },
+                    icon = Icons.Outlined.CalendarMonth,
+                    testTag = "summary_month_picker",
+                    modifier = Modifier.semantics { contentDescription = pickMonthDesc }
+                )
+                AppIconButton(
+                    icon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = stringResource(R.string.summary_next_month),
+                    onClick = { month = month.plusMonths(1) },
+                    enabled = month.isBefore(currentMonth),
+                    testTag = "summary_next_month"
+                )
             }
+        }
 
-            if (loadingAtt) {
-                LinearProgressIndicator(Modifier.fillMaxWidth())
-            }
-            if (attErr != null) {
-                ErrorBanner(attErr.orEmpty(), onRetry = { vm.loadAttendanceForAllStudentsMonth(month) })
-            }
+        if (loadingAtt) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+        if (attErr != null) {
+            ErrorBanner(attErr.orEmpty(), onRetry = { vm.loadAttendanceForAllStudentsMonth(month) })
+        }
 
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                SummaryMetricTile(
-                    icon = Icons.Outlined.Payments,
-                    label = stringResource(R.string.summary_collected),
-                    value = inr(summary.collected),
-                    subtitle = "${month.shortMonthName()} ${month.year}",
-                    highlight = false,
-                    modifier = Modifier.weight(1f)
-                )
-                SummaryMetricTile(
-                    icon = Icons.Outlined.PendingActions,
-                    label = stringResource(R.string.summary_pending_today),
-                    value = inr(summary.pendingToday),
-                    subtitle = null,
-                    highlight = summary.pendingToday > 0,
-                    modifier = Modifier.weight(1f)
-                )
-                SummaryMetricTile(
-                    icon = Icons.Outlined.CheckCircle,
-                    label = stringResource(R.string.summary_attendance),
-                    value = summary.attendancePct?.let { "$it%" } ?: "–",
-                    subtitle = if (summary.attendanceTotal == 0) {
-                        stringResource(R.string.summary_no_attendance)
-                    } else {
-                        stringResource(R.string.summary_attendance_ratio, summary.presentCount, summary.attendanceTotal)
-                    },
-                    highlight = false,
-                    modifier = Modifier.weight(1f)
-                )
-            }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)
+        ) {
+            SummaryMetricTile(
+                icon = Icons.Outlined.Payments,
+                label = stringResource(R.string.summary_collected),
+                value = inr(summary.collected),
+                subtitle = "${month.shortMonthName()} ${month.year}",
+                highlight = false,
+                modifier = Modifier.weight(1f)
+            )
+            SummaryMetricTile(
+                icon = Icons.Outlined.PendingActions,
+                label = stringResource(R.string.summary_pending_today),
+                value = inr(summary.pendingToday),
+                subtitle = null,
+                highlight = summary.pendingToday > 0,
+                modifier = Modifier.weight(1f)
+            )
+            SummaryMetricTile(
+                icon = Icons.Outlined.CheckCircle,
+                label = stringResource(R.string.summary_attendance),
+                value = summary.attendancePct?.let { "$it%" } ?: "–",
+                subtitle = if (summary.attendanceTotal == 0) {
+                    stringResource(R.string.summary_no_attendance)
+                } else {
+                    stringResource(R.string.summary_attendance_ratio, summary.presentCount, summary.attendanceTotal)
+                },
+                highlight = false,
+                modifier = Modifier.weight(1f)
+            )
         }
     }
 
@@ -271,11 +247,11 @@ private fun SummaryMetricTile(
     Surface(
         modifier = modifier,
         color = bg,
-        shape = RoundedCornerShape(12.dp)
+        shape = AppShapes.button
     ) {
         Column(
-            Modifier.padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            Modifier.padding(AppSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.xs)
         ) {
             Icon(
                 icon,

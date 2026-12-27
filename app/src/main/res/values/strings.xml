@@ -63,7 +63,6 @@
     <string name="common_select_student">Select student</string>
     <string name="common_student_label">Student: %1$s</string>
     <string name="common_field_with_value">%1$s: %2$s</string>
-    <string name="common_date_format_label">%1$s: %2$s</string>
 
     <!-- Firestore & Auth Errors -->
     <string name="err_quota_exceeded">Daily database quota reached. Please try again tomorrow.</string>
@@ -173,8 +172,6 @@
     <string name="dash_att_present_of">%1$d of %2$d present</string>
     <string name="dash_in_class_now">%1$d in class now</string>
     <string name="dash_students_active">%1$d active</string>
-    <string name="dash_fees_received">Fees received</string>
-    <string name="dash_fees_pending">Fees pending</string>
     <string name="dash_fee_trend_title">Fee received trend</string>
     <string name="dash_birthdays_title">Birthdays</string>
     <string name="dash_no_birthdays_today">No birthdays today</string>
@@ -186,7 +183,6 @@
     <string name="dash_no_student_linked_sub">Ask your teacher for an 8-character parent code to link your child.</string>
     <string name="dash_no_records_yet">No records yet</string>
     <string name="dash_att_pct_absent">%1$s • %2$d absent</string>
-    <string name="dash_fees_label">Fees</string>
     <string name="dash_fees_all_children">Fees (all children)</string>
     <string name="dash_amount_pending">%1$s pending</string>
     <string name="dash_all_fees_paid">All fees paid</string>
@@ -608,15 +604,12 @@
     <string name="dash_oldest_first_note">Payments clear the oldest dues first. Unpaid dues carry forward.</string>
 
     <!-- Email/password auth, verification, password reset & re-auth -->
-    <string name="auth_or">OR</string>
     <string name="auth_tab_sign_in">Sign in</string>
-    <string name="auth_tab_register">Register</string>
     <string name="auth_email_label">Email</string>
     <string name="auth_password_label">Password</string>
     <string name="auth_confirm_password_label">Confirm password</string>
     <string name="auth_show_password">Show password</string>
     <string name="auth_hide_password">Hide password</string>
-    <string name="auth_sign_in_email">Sign in with email</string>
     <string name="auth_register_email">Create account</string>
     <string name="auth_forgot_password">Forgot password?</string>
     <string name="auth_reset_title">Reset password</string>
@@ -649,4 +642,10 @@
     <string name="auth_register_subtitle">Create an account using your email address.</string>
     <string name="auth_no_account_prompt">New here?</string>
     <string name="auth_have_account_prompt">Already have an account?</string>
+
+    <!-- Step 4 inline form errors -->
+    <string name="fees_err_amount">Enter a valid amount</string>
+    <string name="pay_err_upi_id">Enter a valid UPI ID</string>
+    <string name="pay_err_payee_name">Enter a payee name</string>
+    <string name="ann_err_title">Enter a title</string>
 </resources>

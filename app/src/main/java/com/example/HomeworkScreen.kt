@@ -3,10 +3,10 @@ package com.example
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.outlined.AttachFile
@@ -17,7 +17,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import com.example.ui.AppCard
+import com.example.ui.AppConfirmDialog
+import com.example.ui.AppDateField
+import com.example.ui.AppIconButton
+import com.example.ui.AppPrimaryButton
+import com.example.ui.AppSpacing
+import com.example.ui.AppTextField
 
 private val FILE_TYPES = arrayOf(
     "image/*",
@@ -45,6 +53,7 @@ fun HomeworkScreen(vm: AppVM, user: User) {
     var pending by remember { mutableStateOf<Uri?>(null) }
     var title by remember { mutableStateOf("") }
     var due by remember { mutableStateOf("") }
+    var uploading by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<Homework?>(null) }
     val ctx = LocalContext.current
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -63,33 +72,54 @@ fun HomeworkScreen(vm: AppVM, user: User) {
         return
     }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(AppSpacing.lg), verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
         if (err != null) item { ErrorBanner(err, onRetry = { vm.retrySync() }) }
         if (teacher) item { StudentPicker(students, sel, true) { sel = it } }
         if (!teacher && students.count { it.id in user.children() } > 1) item { ChildPicker(vm, user, students) }
         item {
-            Button(
-                onClick = { picker.launch(FILE_TYPES) },
-                enabled = sid != null,
-                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
-            ) {
-                Icon(Icons.Outlined.AttachFile, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(if (sid != null) R.string.hw_choose_file else R.string.hw_select_to_upload))
-            }
+            AppPrimaryButton(
+                text = stringResource(if (sid != null) R.string.hw_choose_file else R.string.hw_select_to_upload),
+                icon = Icons.Outlined.AttachFile,
+                enabled = sid != null && !uploading,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { picker.launch(FILE_TYPES) }
+            )
         }
         val pu = pending
         if (pu != null && sid != null) item {
             val info = remember(pu) { fileInfo(ctx, pu) }
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                FileDetails(info) { pending = null }
-                OutlinedTextField(title, { title = it }, label = { Text(stringResource(R.string.hw_title_opt)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                if (teacher) DateField(stringResource(R.string.hw_due_date_opt), due, { due = it }, allowClear = true)
-                Button(
-                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
-                    enabled = fileProblem(ctx, info) == null,
-                    onClick = { vm.addHomework(pu, title, sid, if (teacher) "Teacher" else "Parent", due); pending = null }
-                ) { Text(stringResource(R.string.hw_upload)) }
+            Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
+                FileDetails(info) { if (!uploading) pending = null }
+                AppTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = stringResource(R.string.hw_title_opt),
+                    enabled = !uploading,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done)
+                )
+                if (teacher) {
+                    AppDateField(
+                        label = stringResource(R.string.hw_due_date_opt),
+                        value = due,
+                        onChange = { due = it },
+                        allowClear = true,
+                        enabled = !uploading
+                    )
+                }
+                AppPrimaryButton(
+                    text = if (uploading) stringResource(R.string.setup_please_wait) else stringResource(R.string.hw_upload),
+                    loading = uploading,
+                    enabled = fileProblem(ctx, info) == null && !uploading,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        uploading = true
+                        vm.addHomework(pu, title, sid, if (teacher) "Teacher" else "Parent", due) { ok ->
+                            uploading = false
+                            if (ok) pending = null
+                        }
+                    }
+                )
             }
         }
         if (list.isEmpty()) item {
@@ -123,26 +153,16 @@ fun HomeworkScreen(vm: AppVM, user: User) {
     }
 
     deleteTarget?.let { target ->
-        AlertDialog(
-            onDismissRequest = { deleteTarget = null },
-            title = { Text(stringResource(R.string.hw_delete_title)) },
-            text = { Text(stringResource(R.string.hw_delete_body, target.title)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        vm.deleteHomework(target)
-                        deleteTarget = null
-                    },
-                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                ) { Text(stringResource(R.string.common_delete)) }
+        AppConfirmDialog(
+            title = stringResource(R.string.hw_delete_title),
+            message = stringResource(R.string.hw_delete_body, target.title),
+            confirmLabel = stringResource(R.string.common_delete),
+            destructive = true,
+            onConfirm = {
+                vm.deleteHomework(target)
+                deleteTarget = null
             },
-            dismissButton = {
-                TextButton(
-                    onClick = { deleteTarget = null },
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                ) { Text(stringResource(R.string.common_cancel)) }
-            }
+            onDismiss = { deleteTarget = null }
         )
     }
 }
@@ -151,13 +171,12 @@ fun HomeworkScreen(vm: AppVM, user: User) {
 private fun HomeworkCard(h: Homework, studentName: String, canDelete: Boolean, onOpen: () -> Unit, onDelete: () -> Unit) {
     val ctx = LocalContext.current
     val uploaderLabel = if (h.uploadedBy == "Teacher") stringResource(R.string.role_teacher) else stringResource(R.string.role_parent)
-    Card(
-        Modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = 48.dp)
-            .clickable(onClickLabel = stringResource(R.string.hw_open_action, h.title)) { onOpen() }
+    AppCard(
+        onClick = onOpen,
+        onClickLabel = stringResource(R.string.hw_open_action, h.title),
+        contentPadding = PaddingValues(start = AppSpacing.md, top = AppSpacing.md, bottom = AppSpacing.md, end = if (canDelete) AppSpacing.xs else AppSpacing.md)
     ) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
                 Icon(
                     fileIcon(h.mime, h.fileName),
@@ -166,8 +185,8 @@ private fun HomeworkCard(h: Homework, studentName: String, canDelete: Boolean, o
                     modifier = Modifier.size(28.dp)
                 )
             }
-            Spacer(Modifier.width(4.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Spacer(Modifier.width(AppSpacing.xs))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AppSpacing.xs)) {
                 Text(h.title, style = MaterialTheme.typography.titleMedium)
                 Text(h.fileName, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
@@ -186,8 +205,13 @@ private fun HomeworkCard(h: Homework, studentName: String, canDelete: Boolean, o
                     )
                 }
             }
-            if (canDelete) IconButton(onClick = onDelete) {
-                Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.hw_delete_desc, h.title))
+            if (canDelete) {
+                AppIconButton(
+                    icon = Icons.Default.Delete,
+                    contentDescription = stringResource(R.string.hw_delete_desc, h.title),
+                    tint = MaterialTheme.colorScheme.error,
+                    onClick = onDelete
+                )
             }
         }
     }

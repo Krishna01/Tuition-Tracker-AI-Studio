@@ -23,6 +23,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.graphics.createBitmap
+import com.example.ui.AppPrimaryButton
+import com.example.ui.AppSpacing
 import java.io.File
 import java.util.Locale
 
@@ -147,7 +149,7 @@ fun ExportScreen(vm: AppVM) {
     val exportingAtt by vm.loadingExportAttendance.collectAsState()
     val loaded by vm.loadedSections.collectAsState()
     val errors by vm.sectionErrors.collectAsState()
-    val fw = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
+    val fw = Modifier.fillMaxWidth()
     val unknownName = stringResource(R.string.common_unknown_student)
     val name = { id: String -> students.find { it.id == id }?.name ?: unknownName }
 
@@ -164,8 +166,8 @@ fun ExportScreen(vm: AppVM) {
     }
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(AppSpacing.lg),
+        verticalArrangement = Arrangement.spacedBy(AppSpacing.md)
     ) {
         if (err != null) ErrorBanner(err, onRetry = { vm.retrySync() })
         if (students.isEmpty() && pays.isEmpty() && att.isEmpty() && holidays.isEmpty() && progress.isEmpty()) {
@@ -176,35 +178,47 @@ fun ExportScreen(vm: AppVM) {
             )
             return
         }
-        Text(stringResource(R.string.export_intro))
-        Button(modifier = fw, enabled = students.isNotEmpty(), onClick = {
-            Export.csv(
-                ctx,
-                "students_${today()}.csv",
-                listOf("Name", "DOB", "Joining date", "Ending date", "Fee per month", "Guardian", "Phone", "Class", "Subjects", "Total paid", "Pending", "Notes", "Fee history"),
-                students.map { s ->
-                    val f = feeStat(s, pays)
-                    listOf(
-                        s.name, s.dob, s.joinDate, s.endDate ?: "", currentMonthlyFee(s).toString(), s.guardianName, s.phone,
-                        s.grade, s.subjects, f.paid.toString(), f.due.coerceAtLeast(0.0).toString(), s.notes,
-                        formatFeeHistoryCsv(s.feeHistory)
-                    )
-                }
-            )
-        }) { Text(stringResource(R.string.export_students_csv)) }
-        Button(modifier = fw, enabled = pays.isNotEmpty(), onClick = {
-            Export.csv(
-                ctx,
-                "fee_payments_${today()}.csv",
-                listOf("Receipt No", "Date", "Student", "Amount", "Mode", "Note"),
-                pays.sortedBy { it.date }.map {
-                    listOf(Export.receiptNo(it), it.date, name(it.studentId), it.amount.toString(), it.mode, it.note)
-                }
-            )
-        }) { Text(stringResource(R.string.export_payments_csv)) }
-        Button(
+        Text(stringResource(R.string.export_intro), style = MaterialTheme.typography.bodyMedium)
+        AppPrimaryButton(
+            text = stringResource(R.string.export_students_csv),
             modifier = fw,
+            enabled = students.isNotEmpty(),
+            onClick = {
+                Export.csv(
+                    ctx,
+                    "students_${today()}.csv",
+                    listOf("Name", "DOB", "Joining date", "Ending date", "Fee per month", "Guardian", "Phone", "Class", "Subjects", "Total paid", "Pending", "Notes", "Fee history"),
+                    students.map { s ->
+                        val f = feeStat(s, pays)
+                        listOf(
+                            s.name, s.dob, s.joinDate, s.endDate ?: "", currentMonthlyFee(s).toString(), s.guardianName, s.phone,
+                            s.grade, s.subjects, f.paid.toString(), f.due.coerceAtLeast(0.0).toString(), s.notes,
+                            formatFeeHistoryCsv(s.feeHistory)
+                        )
+                    }
+                )
+            }
+        )
+        AppPrimaryButton(
+            text = stringResource(R.string.export_payments_csv),
+            modifier = fw,
+            enabled = pays.isNotEmpty(),
+            onClick = {
+                Export.csv(
+                    ctx,
+                    "fee_payments_${today()}.csv",
+                    listOf("Receipt No", "Date", "Student", "Amount", "Mode", "Note"),
+                    pays.sortedBy { it.date }.map {
+                        listOf(Export.receiptNo(it), it.date, name(it.studentId), it.amount.toString(), it.mode, it.note)
+                    }
+                )
+            }
+        )
+        AppPrimaryButton(
+            text = if (exportingAtt) stringResource(R.string.export_loading_attendance) else stringResource(R.string.export_attendance_csv),
+            loading = exportingAtt,
             enabled = students.isNotEmpty() && !exportingAtt,
+            modifier = fw,
             onClick = {
                 vm.loadAllAttendanceForExport { allAtt ->
                     Export.csv(
@@ -221,16 +235,9 @@ fun ExportScreen(vm: AppVM) {
                     )
                 }
             }
-        ) {
-            if (exportingAtt) {
-                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.export_loading_attendance))
-            } else {
-                Text(stringResource(R.string.export_attendance_csv))
-            }
-        }
-        Button(
+        )
+        AppPrimaryButton(
+            text = stringResource(R.string.export_holidays_csv),
             modifier = fw,
             enabled = holidays.isNotEmpty(),
             onClick = {
@@ -241,8 +248,9 @@ fun ExportScreen(vm: AppVM) {
                     holidays.sortedBy { it.date }.map { listOf(it.date, it.title) }
                 )
             }
-        ) { Text(stringResource(R.string.export_holidays_csv)) }
-        Button(
+        )
+        AppPrimaryButton(
+            text = stringResource(R.string.export_progress_csv),
             modifier = fw,
             enabled = progress.isNotEmpty(),
             onClick = {
@@ -265,7 +273,7 @@ fun ExportScreen(vm: AppVM) {
                     }
                 )
             }
-        ) { Text(stringResource(R.string.export_progress_csv)) }
+        )
         Text(
             stringResource(R.string.export_receipt_hint),
             style = MaterialTheme.typography.labelMedium,

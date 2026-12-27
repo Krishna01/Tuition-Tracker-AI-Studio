@@ -75,34 +75,41 @@ private suspend fun AppVM.readPrepared(uri: Uri): Triple<ByteArray, String, Stri
 
 // ---------- Homework (stored in Firestore) ----------
 
-fun AppVM.addHomework(uri: Uri, title: String, studentId: String, by: String, dueDate: String = "") =
-    io("homework", OperationType.CREATE) {
-        val att = readPrepared(uri) ?: return@io
-        val (data, outMime, outName) = att
-        message = str(R.string.common_uploading)
-        val ref = db.collection("homework").document()
-        val b = db.batch()
-        b.set(
-            db.collection("homeworkData").document(ref.id),
-            mapOf("studentId" to studentId, "data" to Base64.encodeToString(data, Base64.NO_WRAP))
+fun AppVM.addHomework(
+    uri: Uri,
+    title: String,
+    studentId: String,
+    by: String,
+    dueDate: String = "",
+    onDone: ((Boolean) -> Unit)? = null
+) = ioResult("homework", OperationType.CREATE, onDone) {
+    val att = readPrepared(uri) ?: return@ioResult false
+    val (data, outMime, outName) = att
+    message = str(R.string.common_uploading)
+    val ref = db.collection("homework").document()
+    val b = db.batch()
+    b.set(
+        db.collection("homeworkData").document(ref.id),
+        mapOf("studentId" to studentId, "data" to Base64.encodeToString(data, Base64.NO_WRAP))
+    )
+    b.set(
+        ref,
+        mapOf(
+            "studentId" to studentId,
+            "title" to title.ifBlank { outName },
+            "fileName" to outName,
+            "mime" to outMime,
+            "sizeKb" to (data.size / 1024).toLong(),
+            "uploadedBy" to by,
+            "date" to today(),
+            "dueDate" to dueDate,
+            "createdAt" to FieldValue.serverTimestamp()
         )
-        b.set(
-            ref,
-            mapOf(
-                "studentId" to studentId,
-                "title" to title.ifBlank { outName },
-                "fileName" to outName,
-                "mime" to outMime,
-                "sizeKb" to (data.size / 1024).toLong(),
-                "uploadedBy" to by,
-                "date" to today(),
-                "dueDate" to dueDate,
-                "createdAt" to FieldValue.serverTimestamp()
-            )
-        )
-        b.commit().await()
-        message = str(R.string.common_uploaded)
-    }
+    )
+    b.commit().await()
+    message = str(R.string.common_uploaded)
+    true
+}
 
 fun AppVM.openHomework(h: Homework) = io("homeworkData/${h.id}", OperationType.GET) {
     val d = db.collection("homeworkData").document(h.id).get().await()
@@ -127,34 +134,40 @@ fun AppVM.deleteHomework(h: Homework) = io("homework/${h.id}", OperationType.DEL
 
 // ---------- Parent payment claims ("I've paid") ----------
 
-fun AppVM.submitClaim(sid: String, amount: Double, note: String, proof: Uri?) =
-    io("paymentClaims", OperationType.CREATE) {
-        val att = if (proof != null) (readPrepared(proof) ?: return@io) else null
-        message = str(R.string.common_sending)
-        val ref = db.collection("paymentClaims").document()
-        val b = db.batch()
-        if (att != null) {
-            b.set(
-                db.collection("claimProofs").document(ref.id),
-                mapOf("studentId" to sid, "data" to Base64.encodeToString(att.first, Base64.NO_WRAP))
-            )
-        }
+fun AppVM.submitClaim(
+    sid: String,
+    amount: Double,
+    note: String,
+    proof: Uri?,
+    onDone: ((Boolean) -> Unit)? = null
+) = ioResult("paymentClaims", OperationType.CREATE, onDone) {
+    val att = if (proof != null) (readPrepared(proof) ?: return@ioResult false) else null
+    message = str(R.string.common_sending)
+    val ref = db.collection("paymentClaims").document()
+    val b = db.batch()
+    if (att != null) {
         b.set(
-            ref,
-            mapOf(
-                "studentId" to sid,
-                "amount" to amount,
-                "date" to today(),
-                "note" to note,
-                "status" to "PENDING",
-                "proofName" to (att?.third ?: ""),
-                "proofMime" to (att?.second ?: ""),
-                "createdAt" to FieldValue.serverTimestamp()
-            )
+            db.collection("claimProofs").document(ref.id),
+            mapOf("studentId" to sid, "data" to Base64.encodeToString(att.first, Base64.NO_WRAP))
         )
-        b.commit().await()
-        message = str(R.string.common_sent_to_teacher)
     }
+    b.set(
+        ref,
+        mapOf(
+            "studentId" to sid,
+            "amount" to amount,
+            "date" to today(),
+            "note" to note,
+            "status" to "PENDING",
+            "proofName" to (att?.third ?: ""),
+            "proofMime" to (att?.second ?: ""),
+            "createdAt" to FieldValue.serverTimestamp()
+        )
+    )
+    b.commit().await()
+    message = str(R.string.common_sent_to_teacher)
+    true
+}
 
 fun AppVM.confirmClaim(c: PaymentClaim) {
     if (c.id.isBlank() || c.id in busyClaimIds.value) return

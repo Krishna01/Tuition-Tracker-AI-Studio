@@ -8,7 +8,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.outlined.Chat
@@ -25,7 +25,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import com.example.ui.AppCard
+import com.example.ui.AppShapes
+import com.example.ui.AppSpacing
+import com.example.ui.AppTextField
 import com.google.firebase.Timestamp
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -92,13 +97,17 @@ fun ChatScreen(vm: AppVM, user: User) {
         val unreadDesc = stringResource(R.string.chat_unread_desc)
         Column(Modifier.fillMaxSize()) {
             if (err != null) {
-                ErrorBanner(err, onRetry = { vm.retrySync() }, modifier = Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp))
+                ErrorBanner(err, onRetry = { vm.retrySync() }, modifier = Modifier.padding(AppSpacing.lg, AppSpacing.md, AppSpacing.lg, 0.dp))
             }
-            OutlinedTextField(
-                q, { q = it }, label = { Text(stringResource(R.string.students_search)) }, singleLine = true,
-                modifier = Modifier.fillMaxWidth().padding(16.dp, 16.dp, 16.dp, 0.dp)
+            AppTextField(
+                value = q,
+                onValueChange = { q = it },
+                label = stringResource(R.string.students_search),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                modifier = Modifier.padding(AppSpacing.lg, AppSpacing.lg, AppSpacing.lg, 0.dp)
             )
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(AppSpacing.lg), verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
                 if (students.isEmpty()) {
                     item {
                         EmptyView(
@@ -128,15 +137,14 @@ fun ChatScreen(vm: AppVM, user: User) {
                     } else {
                         c.lastText
                     }
-                    Card(
-                        Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 48.dp)
-                            .clickable(onClickLabel = stringResource(R.string.chat_open_action, s.name)) { openId = s.id }
+                    AppCard(
+                        onClick = { openId = s.id },
+                        onClickLabel = stringResource(R.string.chat_open_action, s.name),
+                        contentPadding = PaddingValues(AppSpacing.md)
                     ) {
-                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Avatar(s.name, 48.dp)
-                            Spacer(Modifier.width(12.dp))
+                            Spacer(Modifier.width(AppSpacing.md))
                             Column(Modifier.weight(1f)) {
                                 Text(s.name, style = MaterialTheme.typography.titleMedium)
                                 Text(preview, maxLines = 1, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -158,7 +166,7 @@ fun ChatScreen(vm: AppVM, user: User) {
         }
     } else {
         Column(Modifier.fillMaxSize()) {
-            if (!teacher && user.children().size > 1) Box(Modifier.padding(16.dp, 8.dp)) { ChildPicker(vm, user, students) }
+            if (!teacher && user.children().size > 1) Box(Modifier.padding(AppSpacing.lg, AppSpacing.sm)) { ChildPicker(vm, user, students) }
             Box(Modifier.weight(1f)) { ChatThread(vm, user, sid) }
         }
     }
@@ -197,7 +205,7 @@ private fun ChatThread(vm: AppVM, user: User, sid: String) {
 
     Column(Modifier.fillMaxSize()) {
         if (threadErr != null && msgs.isNotEmpty()) {
-            ErrorBanner(threadErr.orEmpty(), onRetry = { vm.openThread(sid) }, modifier = Modifier.padding(12.dp))
+            ErrorBanner(threadErr.orEmpty(), onRetry = { vm.openThread(sid) }, modifier = Modifier.padding(AppSpacing.md))
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
@@ -213,8 +221,8 @@ private fun ChatThread(vm: AppVM, user: User, sid: String) {
                 else -> LazyColumn(
                     Modifier.fillMaxSize(),
                     state = listState,
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    contentPadding = PaddingValues(AppSpacing.lg),
+                    verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)
                 ) {
                     if (hasMore) {
                         item(key = "load_earlier_messages") {
@@ -232,8 +240,8 @@ private fun ChatThread(vm: AppVM, user: User, sid: String) {
                                 Modifier.widthIn(max = 290.dp)
                                     .background(
                                         if (mine) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
-                                        RoundedCornerShape(16.dp)
-                                    ).padding(10.dp)
+                                        AppShapes.card
+                                    ).padding(AppSpacing.md)
                             ) {
                                 if (!mine) {
                                     Text(
@@ -244,6 +252,7 @@ private fun ChatThread(vm: AppVM, user: User, sid: String) {
                                 }
                                 Text(
                                     m.text,
+                                    style = MaterialTheme.typography.bodyMedium,
                                     color = if (mine) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
                                 )
                                 m.createdAt?.let {
@@ -264,24 +273,26 @@ private fun ChatThread(vm: AppVM, user: User, sid: String) {
             if (user.role == "PARENT") {
                 val day = remember { SimpleDateFormat("d MMM", Locale.getDefault()).format(Date()) }
                 val leaveText = stringResource(R.string.chat_leave_template, studentName, day)
-                Row(Modifier.padding(horizontal = 8.dp)) {
+                Row(Modifier.padding(horizontal = AppSpacing.sm)) {
                     AssistChip(
                         onClick = { vm.sendMessage(sid, leaveText) },
+                        shape = AppShapes.chip,
                         leadingIcon = { Icon(Icons.Outlined.BeachAccess, contentDescription = null, modifier = Modifier.size(18.dp)) },
                         label = { Text(stringResource(R.string.chat_on_leave_today)) },
-                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                        modifier = Modifier.defaultMinSize(minHeight = AppSpacing.touchTarget)
                     )
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    text,
-                    { text = it },
-                    label = { Text(stringResource(R.string.chat_message_label)) },
-                    modifier = Modifier.weight(1f),
-                    maxLines = 4
+            Row(Modifier.fillMaxWidth().padding(AppSpacing.sm), verticalAlignment = Alignment.CenterVertically) {
+                AppTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    label = stringResource(R.string.chat_message_label),
+                    singleLine = false,
+                    maxLines = 4,
+                    modifier = Modifier.weight(1f)
                 )
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(AppSpacing.sm))
                 FilledIconButton(
                     onClick = { vm.sendMessage(sid, text); text = "" },
                     enabled = text.isNotBlank()

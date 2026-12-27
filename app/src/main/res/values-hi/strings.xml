@@ -63,7 +63,6 @@
     <string name="common_select_student">छात्र चुनें</string>
     <string name="common_student_label">छात्र: %1$s</string>
     <string name="common_field_with_value">%1$s: %2$s</string>
-    <string name="common_date_format_label">%1$s: %2$s</string>
 
     <!-- Firestore & Auth Errors -->
     <string name="err_quota_exceeded">दैनिक डेटाबेस सीमा पूरी हो गई है। कृपया कल फिर प्रयास करें।</string>
@@ -173,8 +172,6 @@
     <string name="dash_att_present_of">%2$d में से %1$d उपस्थित</string>
     <string name="dash_in_class_now">अभी कक्षा में %1$d</string>
     <string name="dash_students_active">%1$d सक्रिय</string>
-    <string name="dash_fees_received">प्राप्त फ़ीस</string>
-    <string name="dash_fees_pending">बकाया फ़ीस</string>
     <string name="dash_fee_trend_title">फ़ीस प्राप्ति का रुझान</string>
     <string name="dash_birthdays_title">जन्मदिन</string>
     <string name="dash_no_birthdays_today">आज कोई जन्मदिन नहीं</string>
@@ -186,7 +183,6 @@
     <string name="dash_no_student_linked_sub">अपने बच्चे को जोड़ने के लिए शिक्षक से 8-अक्षरों का अभिभावक कोड मांगें।</string>
     <string name="dash_no_records_yet">अभी कोई रिकॉर्ड नहीं</string>
     <string name="dash_att_pct_absent">%1$s • %2$d अनुपस्थित</string>
-    <string name="dash_fees_label">फ़ीस</string>
     <string name="dash_fees_all_children">फ़ीस (सभी बच्चे)</string>
     <string name="dash_amount_pending">%1$s बकाया</string>
     <string name="dash_all_fees_paid">सभी फ़ीस जमा हैं</string>
@@ -608,15 +604,12 @@
     <string name="dash_oldest_first_note">भुगतान पहले सबसे पुराने बकाये को चुकता करता है। बकाया राशि अगले महीने जुड़ती है।</string>
 
     <!-- Email/password auth, verification, password reset & re-auth -->
-    <string name="auth_or">या</string>
     <string name="auth_tab_sign_in">साइन इन</string>
-    <string name="auth_tab_register">रजिस्टर करें</string>
     <string name="auth_email_label">ईमेल</string>
     <string name="auth_password_label">पासवर्ड</string>
     <string name="auth_confirm_password_label">पासवर्ड की पुष्टि करें</string>
     <string name="auth_show_password">पासवर्ड दिखाएँ</string>
     <string name="auth_hide_password">पासवर्ड छिपाएँ</string>
-    <string name="auth_sign_in_email">ईमेल से साइन इन करें</string>
     <string name="auth_register_email">खाता बनाएँ</string>
     <string name="auth_forgot_password">पासवर्ड भूल गए?</string>
     <string name="auth_reset_title">पासवर्ड रीसेट करें</string>
@@ -649,4 +642,10 @@
     <string name="auth_register_subtitle">अपने ईमेल पते से नया खाता बनाएँ।</string>
     <string name="auth_no_account_prompt">यहाँ नए हैं?</string>
     <string name="auth_have_account_prompt">पहले से खाता है?</string>
+
+    <!-- Step 4 inline form errors -->
+    <string name="fees_err_amount">सही राशि दर्ज करें</string>
+    <string name="pay_err_upi_id">सही UPI आईडी दर्ज करें</string>
+    <string name="pay_err_payee_name">प्राप्तकर्ता का नाम दर्ज करें</string>
+    <string name="ann_err_title">शीर्षक दर्ज करें</string>
 </resources>

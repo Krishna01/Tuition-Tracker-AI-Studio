@@ -21,7 +21,7 @@ private fun genCode(): String {
     return (1..8).map { chars[r.nextInt(chars.length)] }.joinToString("")
 }
 
-fun AppVM.saveStudent(s: Student) = io("students") {
+fun AppVM.saveStudent(s: Student, onDone: ((Boolean) -> Unit)? = null) = ioResult("students", onDone = onDone) {
     val ref = if (s.id.isBlank()) db.collection("students").document() else db.collection("students").document(s.id)
     val code = if (s.parentCode.isBlank()) genCode() else s.parentCode
     val b = db.batch()
@@ -46,6 +46,7 @@ fun AppVM.saveStudent(s: Student) = io("students") {
     b.set(ref, data)
     b.set(db.collection("codes").document(code), mapOf("studentId" to ref.id))
     b.commit().await()
+    true
 }
 
 /** Makes a fresh parent code. Parents already linked keep their access. */
@@ -114,18 +115,20 @@ fun AppVM.markAllPresent(ids: List<String>, date: String) = io("attendance") {
 
 // ---------- Fees ----------
 
-fun AppVM.addPayment(p: Payment) = io("payments", OperationType.CREATE) {
-    db.collection("payments").add(
-        mapOf(
-            "studentId" to p.studentId,
-            "date" to p.date,
-            "amount" to p.amount,
-            "mode" to p.mode,
-            "note" to p.note,
-            "createdAt" to FieldValue.serverTimestamp()
-        )
-    ).await()
-}
+fun AppVM.addPayment(p: Payment, onDone: ((Boolean) -> Unit)? = null) =
+    ioResult("payments", OperationType.CREATE, onDone) {
+        db.collection("payments").add(
+            mapOf(
+                "studentId" to p.studentId,
+                "date" to p.date,
+                "amount" to p.amount,
+                "mode" to p.mode,
+                "note" to p.note,
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+        true
+    }
 
 fun AppVM.deletePayment(p: Payment) = io("payments/${p.id}", OperationType.DELETE) {
     db.collection("payments").document(p.id).delete().await()
@@ -134,19 +137,25 @@ fun AppVM.deletePayment(p: Payment) = io("payments/${p.id}", OperationType.DELET
 
 // ---------- Announcements ----------
 
-fun AppVM.addAnnouncement(title: String, body: String, audience: String = "ALL", validUntil: String = "") =
-    io("announcements", OperationType.CREATE) {
-        db.collection("announcements").add(
-            mapOf(
-                "title" to title,
-                "body" to body,
-                "date" to today(),
-                "audience" to audience,
-                "validUntil" to validUntil,
-                "createdAt" to FieldValue.serverTimestamp()
-            )
-        ).await()
-    }
+fun AppVM.addAnnouncement(
+    title: String,
+    body: String,
+    audience: String = "ALL",
+    validUntil: String = "",
+    onDone: ((Boolean) -> Unit)? = null
+) = ioResult("announcements", OperationType.CREATE, onDone) {
+    db.collection("announcements").add(
+        mapOf(
+            "title" to title,
+            "body" to body,
+            "date" to today(),
+            "audience" to audience,
+            "validUntil" to validUntil,
+            "createdAt" to FieldValue.serverTimestamp()
+        )
+    ).await()
+    true
+}
 
 fun AppVM.deleteAnnouncement(a: Announcement) = io("announcements/${a.id}", OperationType.DELETE) {
     db.collection("announcements").document(a.id).delete().await()
@@ -155,10 +164,16 @@ fun AppVM.deleteAnnouncement(a: Announcement) = io("announcements/${a.id}", Oper
 
 // ---------- Payment setup ----------
 
-fun AppVM.saveUpi(id: String, name: String, centre: String = "") = io("settings/payment") {
+fun AppVM.saveUpi(
+    id: String,
+    name: String,
+    centre: String = "",
+    onDone: ((Boolean) -> Unit)? = null
+) = ioResult("settings/payment", onDone = onDone) {
     db.collection("settings").document("payment")
         .set(mapOf("upiId" to id, "payeeName" to name, "centreName" to centre)).await()
     message = str(R.string.common_saved)
+    true
 }
 
 // ---------- Entry / exit (today only, no history) ----------
@@ -183,10 +198,16 @@ fun AppVM.resetPresence() = io("presence", OperationType.DELETE) {
 
 // ---------- Parent edits their own contact details ----------
 
-fun AppVM.updateContact(studentId: String, name: String, phone: String) = io("students/$studentId", OperationType.UPDATE) {
+fun AppVM.updateContact(
+    studentId: String,
+    name: String,
+    phone: String,
+    onDone: ((Boolean) -> Unit)? = null
+) = ioResult("students/$studentId", OperationType.UPDATE, onDone) {
     db.collection("students").document(studentId)
         .update(mapOf("guardianName" to name.trim(), "phone" to phone.trim())).await()
     message = str(R.string.profile_contact_saved)
+    true
 }
 
 // ---------- Several children on one parent account ----------
@@ -243,18 +264,20 @@ fun AppVM.addChild(code: String, cb: (String?) -> Unit) {
 
 // ---------- Holidays ----------
 
-fun AppVM.addHoliday(date: String, title: String) = io("holidays/$date", OperationType.WRITE) {
-    val cleanTitle = title.trim()
-    if (date.isBlank() || cleanTitle.isBlank()) return@io
-    db.collection("holidays").document(date)
-        .set(
-            mapOf(
-                "date" to date,
-                "title" to cleanTitle,
-                "createdAt" to FieldValue.serverTimestamp()
-            )
-        ).await()
-}
+fun AppVM.addHoliday(date: String, title: String, onDone: ((Boolean) -> Unit)? = null) =
+    ioResult("holidays/$date", OperationType.WRITE, onDone) {
+        val cleanTitle = title.trim()
+        if (date.isBlank() || cleanTitle.isBlank()) return@ioResult false
+        db.collection("holidays").document(date)
+            .set(
+                mapOf(
+                    "date" to date,
+                    "title" to cleanTitle,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        true
+    }
 
 fun AppVM.deleteHoliday(h: Holiday) = io("holidays/${h.id}", OperationType.DELETE) {
     db.collection("holidays").document(h.id).delete().await()
@@ -262,19 +285,21 @@ fun AppVM.deleteHoliday(h: Holiday) = io("holidays/${h.id}", OperationType.DELET
 
 // ---------- Progress (test scores & notes) ----------
 
-fun AppVM.addProgress(rec: ProgressRecord) = io("progress", OperationType.CREATE) {
-    db.collection("progress").add(
-        mapOf(
-            "studentId" to rec.studentId,
-            "title" to rec.title.trim(),
-            "date" to rec.date,
-            "marks" to rec.marks,
-            "maxMarks" to rec.maxMarks,
-            "note" to rec.note.trim(),
-            "createdAt" to FieldValue.serverTimestamp()
-        )
-    ).await()
-}
+fun AppVM.addProgress(rec: ProgressRecord, onDone: ((Boolean) -> Unit)? = null) =
+    ioResult("progress", OperationType.CREATE, onDone) {
+        db.collection("progress").add(
+            mapOf(
+                "studentId" to rec.studentId,
+                "title" to rec.title.trim(),
+                "date" to rec.date,
+                "marks" to rec.marks,
+                "maxMarks" to rec.maxMarks,
+                "note" to rec.note.trim(),
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+        true
+    }
 
 fun AppVM.deleteProgress(rec: ProgressRecord) = io("progress/${rec.id}", OperationType.DELETE) {
     db.collection("progress").document(rec.id).delete().await()

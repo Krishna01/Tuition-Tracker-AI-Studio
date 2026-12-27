@@ -22,6 +22,11 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.ui.AppCard
+import com.example.ui.AppConfirmDialog
+import com.example.ui.AppPrimaryButton
+import com.example.ui.AppSecondaryButton
+import com.example.ui.AppSpacing
 import com.google.firebase.Timestamp
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -74,8 +79,8 @@ fun PresenceScreen(vm: AppVM, user: User) {
             return
         }
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(AppSpacing.lg),
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.lg),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             if (err != null) ErrorBanner(err, onRetry = { vm.retrySync() })
@@ -98,20 +103,22 @@ fun PresenceScreen(vm: AppVM, user: User) {
     }
 
     val active = students.filter { isActive(it) }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(AppSpacing.lg), verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
         if (err != null) item { ErrorBanner(err, onRetry = { vm.retrySync() }) }
         item {
             Text(
                 stringResource(R.string.presence_teacher_hint),
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         item {
-            OutlinedButton(
+            AppSecondaryButton(
+                text = stringResource(R.string.presence_reset_today),
                 onClick = { confirmReset = true },
                 enabled = presence.isNotEmpty(),
-                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
-            ) { Text(stringResource(R.string.presence_reset_today)) }
+                modifier = Modifier.fillMaxWidth()
+            )
         }
         if (active.isEmpty()) item {
             EmptyView(
@@ -123,43 +130,36 @@ fun PresenceScreen(vm: AppVM, user: User) {
         items(active, key = { it.id }) { s ->
             val p = currentPresence(presence.find { it.id == s.id }, s.batchTime)
             val inClass = p?.entryAt != null && p.exitAt == null
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(s.name, style = MaterialTheme.typography.titleMedium)
-                    Text(presence.find { it.id == s.id }.statusText(ctx, s.batchTime), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = { vm.markEntry(s.id) },
-                            enabled = !inClass,
-                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                        ) { Text(stringResource(R.string.presence_entry)) }
-                        OutlinedButton(
-                            onClick = { vm.markExit(s.id) },
-                            enabled = inClass,
-                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                        ) { Text(stringResource(R.string.presence_exit)) }
-                    }
+            AppCard(contentPadding = PaddingValues(AppSpacing.md)) {
+                Text(s.name, style = MaterialTheme.typography.titleMedium)
+                Text(
+                    presence.find { it.id == s.id }.statusText(ctx, s.batchTime),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
+                    AppPrimaryButton(
+                        text = stringResource(R.string.presence_entry),
+                        onClick = { vm.markEntry(s.id) },
+                        enabled = !inClass
+                    )
+                    AppSecondaryButton(
+                        text = stringResource(R.string.presence_exit),
+                        onClick = { vm.markExit(s.id) },
+                        enabled = inClass
+                    )
                 }
             }
         }
     }
     if (confirmReset) {
-        AlertDialog(
-            onDismissRequest = { confirmReset = false },
-            title = { Text(stringResource(R.string.presence_reset_title)) },
-            text = { Text(stringResource(R.string.presence_reset_body)) },
-            confirmButton = {
-                TextButton(
-                    onClick = { vm.resetPresence(); confirmReset = false },
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                ) { Text(stringResource(R.string.common_reset)) }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { confirmReset = false },
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                ) { Text(stringResource(R.string.common_cancel)) }
-            }
+        AppConfirmDialog(
+            title = stringResource(R.string.presence_reset_title),
+            message = stringResource(R.string.presence_reset_body),
+            confirmLabel = stringResource(R.string.common_reset),
+            destructive = true,
+            onConfirm = { vm.resetPresence(); confirmReset = false },
+            onDismiss = { confirmReset = false }
         )
     }
 }
@@ -189,11 +189,14 @@ private fun PresenceBig(s: Student, presence: List<Presence>) {
     Text(s.name, style = MaterialTheme.typography.headlineSmall)
     val locale = LocalLocale.current.platformLocale
     Text(SimpleDateFormat("EEEE, d MMM", locale).format(Date()), style = MaterialTheme.typography.titleMedium)
-    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = bg)) {
+    AppCard(
+        containerColor = bg,
+        contentPadding = PaddingValues(AppSpacing.xl)
+    ) {
         Column(
-            Modifier.fillMaxWidth().padding(24.dp),
+            Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)
         ) {
             Box(Modifier.size(88.dp).clip(CircleShape).background(circle), contentAlignment = Alignment.Center) {
                 Icon(painterResource(iconRes), contentDescription = headline, tint = iconTint, modifier = Modifier.size(52.dp))
