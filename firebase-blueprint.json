@@ -1,0 +1,202 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Signed-in Google account profile with role (TEACHER or PARENT) and linked studentIds.",
+      "type": "object",
+      "properties": {
+        "role": { "type": "string", "enum": ["TEACHER", "PARENT"] },
+        "name": { "type": "string", "maxLength": 100 },
+        "studentIds": { "type": "array", "items": { "type": "string" }, "maxItems": 10 },
+        "parentCode": { "type": "string", "maxLength": 16 },
+        "lastCode": { "type": "string", "maxLength": 16 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["role", "name"]
+    },
+    "Code": {
+      "title": "ParentCode",
+      "description": "8-character invite code mapping to a studentId.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["studentId"]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Tuition student profile managed by the teacher.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 120 },
+        "dob": { "type": "string", "maxLength": 16 },
+        "joinDate": { "type": "string", "maxLength": 16 },
+        "endDate": { "type": ["string", "null"], "maxLength": 16 },
+        "monthlyFee": { "type": "number", "minimum": 0 },
+        "guardianName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "grade": { "type": "string", "maxLength": 40 },
+        "subjects": { "type": "string", "maxLength": 200 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "parentCode": { "type": "string", "maxLength": 16 },
+        "batchTime": { "type": "string", "maxLength": 10 }
+      },
+      "required": ["name", "joinDate", "monthlyFee"]
+    },
+    "Attendance": {
+      "title": "Attendance",
+      "description": "Daily attendance record keyed as {studentId}_{yyyy-MM-dd}.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string" },
+        "date": { "type": "string" },
+        "present": { "type": "boolean" }
+      },
+      "required": ["studentId", "date", "present"]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Recorded fee payment for a student.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string" },
+        "date": { "type": "string" },
+        "amount": { "type": "number", "minimum": 0.01 },
+        "mode": { "type": "string", "maxLength": 40 },
+        "note": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentId", "date", "amount", "mode"]
+    },
+    "Homework": {
+      "title": "Homework",
+      "description": "Homework metadata linking to base64 blob in homeworkData.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string" },
+        "title": { "type": "string", "maxLength": 200 },
+        "fileName": { "type": "string", "maxLength": 200 },
+        "mime": { "type": "string", "maxLength": 120 },
+        "sizeKb": { "type": "integer", "minimum": 0 },
+        "uploadedBy": { "type": "string", "enum": ["Teacher", "Parent"] },
+        "date": { "type": "string" },
+        "dueDate": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentId", "title", "fileName", "uploadedBy", "date"]
+    },
+    "HomeworkData": {
+      "title": "HomeworkData",
+      "description": "Base64-encoded homework file content kept separate from metadata lists.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string" },
+        "data": { "type": "string", "maxLength": 1000000 }
+      },
+      "required": ["studentId", "data"]
+    },
+    "PaymentClaim": {
+      "title": "PaymentClaim",
+      "description": "Parent payment submission awaiting teacher review.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string" },
+        "amount": { "type": "number", "minimum": 0.01 },
+        "date": { "type": "string" },
+        "note": { "type": "string", "maxLength": 300 },
+        "status": { "type": "string", "enum": ["PENDING", "CONFIRMED", "REJECTED"] },
+        "proofName": { "type": "string", "maxLength": 200 },
+        "proofMime": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "decidedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentId", "amount", "date", "status"]
+    },
+    "ClaimProof": {
+      "title": "ClaimProof",
+      "description": "Base64-encoded proof attachment for a payment claim.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string" },
+        "data": { "type": "string", "maxLength": 1000000 }
+      },
+      "required": ["studentId", "data"]
+    },
+    "Chat": {
+      "title": "Chat",
+      "description": "Per-student conversation metadata and read timestamps.",
+      "type": "object",
+      "properties": {
+        "lastText": { "type": "string", "maxLength": 120 },
+        "lastAt": { "type": "string", "format": "date-time" },
+        "lastSenderRole": { "type": "string", "enum": ["TEACHER", "PARENT"] },
+        "lastSenderName": { "type": "string", "maxLength": 100 },
+        "teacherReadAt": { "type": "string", "format": "date-time" },
+        "parentReadAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Message inside a student's teacher-parent thread.",
+      "type": "object",
+      "properties": {
+        "studentId": { "type": "string" },
+        "text": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "senderRole": { "type": "string", "enum": ["TEACHER", "PARENT"] },
+        "senderName": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentId", "text", "senderRole", "senderName"]
+    },
+    "Presence": {
+      "title": "Presence",
+      "description": "Today's entry and exit timestamps for a student (overwritten daily).",
+      "type": "object",
+      "properties": {
+        "date": { "type": "string" },
+        "entryAt": { "type": ["string", "null"], "format": "date-time" },
+        "exitAt": { "type": ["string", "null"], "format": "date-time" }
+      }
+    },
+    "UpiSettings": {
+      "title": "UpiSettings",
+      "description": "Tuition centre name and UPI details for parent fee payments.",
+      "type": "object",
+      "properties": {
+        "upiId": { "type": "string", "maxLength": 120 },
+        "payeeName": { "type": "string", "maxLength": 120 },
+        "centreName": { "type": "string", "maxLength": 120 }
+      }
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Broadcast message targeted to ALL, class:<grade>, or batch:<HH:mm>.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 200 },
+        "body": { "type": "string", "maxLength": 2000 },
+        "date": { "type": "string" },
+        "audience": { "type": "string", "maxLength": 80 },
+        "validUntil": { "type": "string", "maxLength": 16 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "date", "audience"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": { "schema": { "$ref": "#/entities/User" }, "description": "User role profiles" },
+    "/codes/{code}": { "schema": { "$ref": "#/entities/Code" }, "description": "Parent invite codes" },
+    "/students/{id}": { "schema": { "$ref": "#/entities/Student" }, "description": "Students" },
+    "/attendance/{id}": { "schema": { "$ref": "#/entities/Attendance" }, "description": "Daily attendance" },
+    "/payments/{id}": { "schema": { "$ref": "#/entities/Payment" }, "description": "Fee payments" },
+    "/homework/{id}": { "schema": { "$ref": "#/entities/Homework" }, "description": "Homework metadata" },
+    "/homeworkData/{id}": { "schema": { "$ref": "#/entities/HomeworkData" }, "description": "Homework file blobs" },
+    "/paymentClaims/{id}": { "schema": { "$ref": "#/entities/PaymentClaim" }, "description": "Parent payment claims" },
+    "/claimProofs/{id}": { "schema": { "$ref": "#/entities/ClaimProof" }, "description": "Payment claim proof blobs" },
+    "/chats/{sid}": { "schema": { "$ref": "#/entities/Chat" }, "description": "Per-student chat summaries" },
+    "/messages/{id}": { "schema": { "$ref": "#/entities/ChatMessage" }, "description": "Chat messages" },
+    "/presence/{sid}": { "schema": { "$ref": "#/entities/Presence" }, "description": "Daily entry/exit presence" },
+    "/settings/{doc}": { "schema": { "$ref": "#/entities/UpiSettings" }, "description": "Centre UPI settings" },
+    "/announcements/{id}": { "schema": { "$ref": "#/entities/Announcement" }, "description": "Announcements" }
+  }
+}

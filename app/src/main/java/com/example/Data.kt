@@ -1,0 +1,161 @@
+package com.example
+
+import androidx.annotation.Keep
+import com.google.firebase.Timestamp
+import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.Exclude
+import com.google.firebase.firestore.IgnoreExtraProperties
+
+// Plain models stored in Firebase Firestore. Every field has a default so Firestore can build them.
+
+@Keep
+@IgnoreExtraProperties
+data class User(
+    @DocumentId
+    val id: String = "",
+    val role: String = "",          // "TEACHER" or "PARENT"
+    val name: String = "",
+    @get:Exclude val studentId: String? = null,  // the child currently selected (parents, local preference)
+    val studentIds: List<String> = emptyList(),  // every child linked to this parent account
+    val parentCode: String = "",
+    val lastCode: String = "",
+    @get:Exclude val allKids: Boolean = false    // parent is viewing all children at once (not stored)
+)
+
+/** All children of a parent account. */
+fun User.children(): List<String> = studentIds.ifEmpty { listOfNotNull(studentId) }
+
+/** The children whose data is currently shown (one child, or all of them). */
+fun User.kidIds(): List<String> = if (allKids) children() else listOfNotNull(studentId)
+
+@Keep
+@IgnoreExtraProperties
+data class Student(
+    @DocumentId
+    val id: String = "",
+    val name: String = "",
+    val dob: String = "",
+    val joinDate: String = "",
+    val endDate: String? = null,
+    val monthlyFee: Double = 0.0,
+    val guardianName: String = "",
+    val phone: String = "",
+    val grade: String = "",
+    val subjects: String = "",
+    val notes: String = "",
+    val parentCode: String = "",   // code the teacher gives to the parent
+    val batchTime: String = ""     // batch start time "HH:mm" (optional)
+)
+
+@Keep
+@IgnoreExtraProperties
+data class Attendance(
+    @DocumentId
+    val id: String = "",
+    val studentId: String = "",
+    val date: String = "",
+    val present: Boolean = false
+)
+
+@Keep
+@IgnoreExtraProperties
+data class Payment(
+    @DocumentId
+    val id: String = "",
+    val studentId: String = "",
+    val date: String = "",
+    val amount: Double = 0.0,
+    val mode: String = "",
+    val note: String = "",
+    val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class Homework(
+    @DocumentId
+    val id: String = "",
+    val studentId: String = "",
+    val title: String = "",
+    val fileName: String = "",
+    val mime: String = "",
+    val sizeKb: Long = 0,
+    val uploadedBy: String = "",   // "Teacher" or "Parent"
+    val date: String = "",
+    val dueDate: String = "",
+    val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class Announcement(
+    @DocumentId
+    val id: String = "",
+    val title: String = "",
+    val body: String = "",
+    val date: String = "",
+    val audience: String = "ALL",  // ALL, class:8 or batch:16:00
+    val validUntil: String = "",   // optional last day to show it (yyyy-MM-dd)
+    val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class UpiSettings(
+    val upiId: String = "",
+    val payeeName: String = "",
+    val centreName: String = ""
+)
+
+@Keep
+@IgnoreExtraProperties
+data class PaymentClaim(
+    @DocumentId
+    val id: String = "",
+    val studentId: String = "",
+    val amount: Double = 0.0,
+    val date: String = "",
+    val note: String = "",
+    val status: String = "PENDING",   // PENDING, CONFIRMED, REJECTED
+    val proofName: String = "",
+    val proofMime: String = "",
+    val createdAt: Timestamp? = null,
+    val decidedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class ChatMessage(
+    @DocumentId
+    val id: String = "",
+    val studentId: String = "",
+    val text: String = "",
+    val senderRole: String = "",   // TEACHER or PARENT
+    val senderName: String = "",
+    val createdAt: Timestamp? = null
+)
+
+/** One chat per child: teacher on one side, the child's parent/student account on the other. */
+@Keep
+@IgnoreExtraProperties
+data class Chat(
+    @DocumentId
+    val id: String = "",           // = student id
+    val lastText: String = "",
+    val lastAt: Timestamp? = null,
+    val lastSenderRole: String = "",
+    val lastSenderName: String = "",
+    val teacherReadAt: Timestamp? = null,
+    val parentReadAt: Timestamp? = null
+)
+
+/** Today's entry / exit of one student. One document per student; overwritten each day (no history). */
+@Keep
+@IgnoreExtraProperties
+data class Presence(
+    @DocumentId
+    val id: String = "",              // = student id
+    val date: String = "",            // yyyy-MM-dd, only today's counts
+    val entryAt: Timestamp? = null,
+    val exitAt: Timestamp? = null
+)

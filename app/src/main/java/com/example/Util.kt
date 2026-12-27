@@ -1,0 +1,568 @@
+package com.example
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.widget.Toast
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.google.firebase.Timestamp
+import java.text.DateFormatSymbols
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+
+// ---------- minSdk 24-safe Date & Time helpers (replaces java.time.*) ----------
+
+data class YearMonthKey(val year: Int, val month: Int) : Comparable<YearMonthKey> {
+    override fun compareTo(other: YearMonthKey): Int =
+        if (year != other.year) year.compareTo(other.year) else month.compareTo(other.month)
+
+    override fun toString(): String = String.format(Locale.US, "%04d-%02d", year, month)
+
+    fun isBefore(other: YearMonthKey): Boolean = compareTo(other) < 0
+    fun isAfter(other: YearMonthKey): Boolean = compareTo(other) > 0
+
+    fun plusMonths(count: Int): YearMonthKey {
+        val total = year * 12 + (month - 1) + count
+        val y = Math.floorDiv(total, 12)
+        val m = Math.floorMod(total, 12) + 1
+        return YearMonthKey(y, m)
+    }
+
+    fun minusMonths(count: Int): YearMonthKey = plusMonths(-count)
+
+    fun lengthOfMonth(): Int {
+        val c = Calendar.getInstance(Locale.US)
+        c.clear()
+        c.set(year, month - 1, 1)
+        return c.getActualMaximum(Calendar.DAY_OF_MONTH)
+    }
+
+    /** Sunday = 0, Monday = 1, ..., Saturday = 6 */
+    fun firstDayOfWeekOffset(): Int {
+        val c = Calendar.getInstance(Locale.US)
+        c.clear()
+        c.set(year, month - 1, 1)
+        return c.get(Calendar.DAY_OF_WEEK) - Calendar.SUNDAY
+    }
+
+    fun isoDay(day: Int): String = String.format(Locale.US, "%04d-%02d-%02d", year, month, day)
+
+    fun fullMonthName(): String {
+        val names = DateFormatSymbols(Locale.getDefault()).months
+        return names.getOrNull(month - 1).orEmpty().replaceFirstChar { it.titlecase(Locale.getDefault()) }
+    }
+
+    fun shortMonthName(): String {
+        val names = DateFormatSymbols(Locale.getDefault()).shortMonths
+        return names.getOrNull(month - 1).orEmpty()
+    }
+
+    fun narrowLetter(): String = shortMonthName().take(1).uppercase(Locale.getDefault())
+
+    companion object {
+        fun now(): YearMonthKey {
+            val c = Calendar.getInstance()
+            return YearMonthKey(c.get(Calendar.YEAR), c.get(Calendar.MONTH) + 1)
+        }
+
+        fun fromIso(iso: String): YearMonthKey? {
+            val p = parseIsoDate(iso) ?: return null
+            return YearMonthKey(p.first, p.second)
+        }
+    }
+}
+
+fun parseIsoDate(iso: String): Triple<Int, Int, Int>? {
+    val parts = iso.trim().split("-")
+    if (parts.size != 3) return null
+    val y = parts[0].toIntOrNull() ?: return null
+    val m = parts[1].toIntOrNull() ?: return null
+    val d = parts[2].toIntOrNull() ?: return null
+    if (m !in 1..12 || d !in 1..31) return null
+    return Triple(y, m, d)
+}
+
+fun today(): String {
+    val c = Calendar.getInstance()
+    return String.format(
+        Locale.US,
+        "%04d-%02d-%02d",
+        c.get(Calendar.YEAR),
+        c.get(Calendar.MONTH) + 1,
+        c.get(Calendar.DAY_OF_MONTH)
+    )
+}
+
+fun daysAgoIso(days: Int): String {
+    val c = Calendar.getInstance()
+    c.add(Calendar.DAY_OF_YEAR, -days)
+    return String.format(
+        Locale.US,
+        "%04d-%02d-%02d",
+        c.get(Calendar.YEAR),
+        c.get(Calendar.MONTH) + 1,
+        c.get(Calendar.DAY_OF_MONTH)
+    )
+}
+
+private fun isoToUtcMillis(iso: String): Long? {
+    val p = parseIsoDate(iso) ?: return null
+    val c = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
+    c.clear()
+    c.set(p.first, p.second - 1, p.third)
+    return c.timeInMillis
+}
+
+private fun utcMillisToIso(millis: Long): String {
+    val c = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
+    c.timeInMillis = millis
+    return String.format(
+        Locale.US,
+        "%04d-%02d-%02d",
+        c.get(Calendar.YEAR),
+        c.get(Calendar.MONTH) + 1,
+        c.get(Calendar.DAY_OF_MONTH)
+    )
+}
+
+fun inr(v: Double): String = "₹" + String.format(Locale.getDefault(), "%,.0f", v)
+
+fun monthsBetween(join: String, end: String?): Int {
+    val j = YearMonthKey.fromIso(join) ?: return 0
+    val now = YearMonthKey.now()
+    val e = end?.takeIf { it.isNotBlank() }?.let { YearMonthKey.fromIso(it) }
+    val last = if (e != null && e.isBefore(now)) e else now
+    if (last.isBefore(j)) return 0
+    return (last.year - j.year) * 12 + (last.month - j.month) + 1
+}
+
+data class FeeStat(val months: Int, val expected: Double, val paid: Double) {
+    val due: Double get() = expected - paid
+}
+
+fun feeStat(s: Student, pays: List<Payment>): FeeStat {
+    val m = monthsBetween(s.joinDate, s.endDate)
+    return FeeStat(m, m * s.monthlyFee, pays.filter { it.studentId == s.id }.sumOf { it.amount })
+}
+
+fun isActive(s: Student, on: String = today()): Boolean =
+    s.joinDate <= on && (s.endDate.isNullOrBlank() || s.endDate >= on)
+
+fun sendReminder(ctx: Context, s: Student, due: Double) {
+    try {
+        val i = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${s.phone}"))
+            .putExtra(
+                "sms_body",
+                "Dear ${s.guardianName}, tuition fee of ${inr(due)} is pending for ${s.name}. Kindly pay at the earliest. Thank you."
+            )
+        ctx.startActivity(i)
+    } catch (_: Exception) {
+        Toast.makeText(ctx, "No SMS app found", Toast.LENGTH_SHORT).show()
+    }
+}
+
+@Composable
+fun StatCard(title: String, value: String, modifier: Modifier = Modifier) {
+    Card(modifier) {
+        Column(Modifier.padding(12.dp)) {
+            Text(title, style = MaterialTheme.typography.labelMedium)
+            Text(value, style = MaterialTheme.typography.titleLarge)
+        }
+    }
+}
+
+@Composable
+fun StudentPicker(students: List<Student>, selected: String?, allowAll: Boolean, onSelect: (String?) -> Unit) {
+    var isOpen by remember { mutableStateOf(false) }
+    val label = students.find { it.id == selected }?.name ?: if (allowAll) "All students" else "Select student"
+    Box {
+        OutlinedButton(onClick = { isOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Student: $label") }
+        DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) {
+            if (allowAll) DropdownMenuItem(text = { Text("All students") }, onClick = { onSelect(null); isOpen = false })
+            students.forEach { s ->
+                DropdownMenuItem(text = { Text(s.name) }, onClick = { onSelect(s.id); isOpen = false })
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DateField(label: String, value: String, onChange: (String) -> Unit, allowClear: Boolean = false, enabled: Boolean = true) {
+    var isOpen by remember { mutableStateOf(false) }
+    OutlinedButton(onClick = { isOpen = true }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+        Text("$label: ${value.ifBlank { "Not set" }}")
+    }
+    if (isOpen) {
+        val initial = remember(value) { isoToUtcMillis(value) }
+        val st = rememberDatePickerState(initialSelectedDateMillis = initial)
+        DatePickerDialog(
+            onDismissRequest = { isOpen = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    st.selectedDateMillis?.let { onChange(utcMillisToIso(it)) }
+                    isOpen = false
+                }) { Text("OK") }
+            },
+            dismissButton = {
+                Row {
+                    if (allowClear) TextButton(onClick = { onChange(""); isOpen = false }) { Text("Clear") }
+                    TextButton(onClick = { isOpen = false }) { Text("Cancel") }
+                }
+            }
+        ) { DatePicker(state = st) }
+    }
+}
+
+/** Fee-received trend: last 12 months, monthly or cumulative. */
+@Composable
+fun TrendChart(payments: List<Payment>) {
+    var cumulative by remember { mutableStateOf(false) }
+    val nowYm = remember { YearMonthKey.now() }
+    val months = remember(nowYm) { (11 downTo 0).map { nowYm.minusMonths(it) } }
+    val monthly = remember(payments, months) {
+        months.map { m ->
+            payments.filter { YearMonthKey.fromIso(it.date) == m }.sumOf { it.amount }
+        }
+    }
+    val before = remember(payments, months) {
+        payments.filter { p ->
+            val ym = YearMonthKey.fromIso(p.date)
+            ym != null && ym.isBefore(months.first())
+        }.sumOf { it.amount }
+    }
+    val cum = remember(monthly, before) { monthly.runningFold(before) { a, b -> a + b }.drop(1) }
+    val data = if (cumulative) cum else monthly
+    val max = (data.maxOrNull() ?: 0.0).coerceAtLeast(1.0)
+    val color = MaterialTheme.colorScheme.primary
+    val grid = MaterialTheme.colorScheme.outlineVariant
+    Column {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = !cumulative, onClick = { cumulative = false }, label = { Text("Monthly") })
+            FilterChip(selected = cumulative, onClick = { cumulative = true }, label = { Text("Cumulative") })
+        }
+        Canvas(Modifier.fillMaxWidth().height(180.dp).padding(horizontal = 10.dp, vertical = 8.dp)) {
+            val w = size.width
+            val h = size.height
+            drawLine(color = grid, start = Offset(0f, h), end = Offset(w, h), strokeWidth = 2f)
+            drawLine(color = grid, start = Offset(0f, h / 2), end = Offset(w, h / 2), strokeWidth = 1f)
+            drawLine(color = grid, start = Offset(0f, 0f), end = Offset(w, 0f), strokeWidth = 1f)
+            val step = w / (data.size - 1)
+            val pts = data.mapIndexed { i, v -> Offset(i * step, h - (v / max).toFloat() * h) }
+            val path = Path()
+            pts.forEachIndexed { i, p -> if (i == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y) }
+            drawPath(path = path, color = color, style = Stroke(width = 5f))
+            pts.forEach { drawCircle(color = color, radius = 8f, center = it) }
+        }
+        Row(Modifier.fillMaxWidth()) {
+            months.forEach {
+                Text(
+                    it.narrowLetter(),
+                    Modifier.weight(1f),
+                    textAlign = TextAlign.Center,
+                    fontSize = 11.sp
+                )
+            }
+        }
+        Text("Highest point: ${inr(max)} • last 12 months", style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+/** Opens a UPI app with payee and amount filled in. pkg = null shows the system app chooser. */
+fun payUpi(ctx: Context, pkg: String?, upi: UpiSettings, amount: Double, note: String) {
+    val uri = Uri.Builder().scheme("upi").authority("pay")
+        .appendQueryParameter("pa", upi.upiId)
+        .appendQueryParameter("pn", upi.payeeName)
+        .appendQueryParameter("am", String.format(Locale.US, "%.2f", amount))
+        .appendQueryParameter("cu", "INR")
+        .appendQueryParameter("tn", note)
+        .build()
+    val i = Intent(Intent.ACTION_VIEW, uri)
+    try {
+        if (pkg != null) { i.setPackage(pkg); ctx.startActivity(i) }
+        else ctx.startActivity(Intent.createChooser(i, "Pay with"))
+    } catch (_: Exception) {
+        Toast.makeText(ctx, "That app is not installed on this phone", Toast.LENGTH_SHORT).show()
+    }
+}
+
+fun codeLabel(c: String): String = c.chunked(4).joinToString("-")
+
+data class FileInfo(val name: String, val mime: String, val size: Long)
+
+fun fileInfo(ctx: Context, uri: Uri): FileInfo {
+    var name = "file"
+    var size = -1L
+    ctx.contentResolver.query(uri, null, null, null, null)?.use { c ->
+        if (c.moveToFirst()) {
+            val i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (i >= 0) name = c.getString(i) ?: "file"
+            val s = c.getColumnIndex(OpenableColumns.SIZE)
+            if (s >= 0 && !c.isNull(s)) size = c.getLong(s)
+        }
+    }
+    return FileInfo(name, ctx.contentResolver.getType(uri) ?: "unknown type", size)
+}
+
+fun humanSize(b: Long): String = when {
+    b < 0 -> "unknown size"
+    b < 1024 -> "$b B"
+    b < 1024 * 1024 -> "${b / 1024} KB"
+    else -> String.format(Locale.US, "%.1f MB", b / 1048576.0)
+}
+
+fun typeLabel(mime: String, name: String): String = when {
+    mime.startsWith("image/") -> "Photo"
+    mime == "application/pdf" -> "PDF"
+    mime.contains("word") -> "Word document"
+    mime.contains("presentation") || mime.contains("powerpoint") -> "Presentation"
+    mime.startsWith("text/") -> "Text file"
+    else -> name.substringAfterLast('.', "File").uppercase(Locale.getDefault())
+}
+
+/** Text explaining why the file cannot be uploaded, or null when it is fine. */
+fun fileProblem(info: FileInfo): String? = when {
+    info.size > 25_000_000 -> "This file is too large"
+    !info.mime.startsWith("image/") && info.size > 700_000 ->
+        "Too big: PDF and Word files must be under about 700 KB (this one is ${humanSize(info.size)})"
+    else -> null
+}
+
+@Composable
+fun FileDetails(info: FileInfo, onRemove: () -> Unit) {
+    val problem = fileProblem(info)
+    OutlinedCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("Selected file", style = MaterialTheme.typography.labelMedium)
+            Text(info.name, style = MaterialTheme.typography.titleMedium)
+            Text("${typeLabel(info.mime, info.name)} • ${humanSize(info.size)}")
+            if (info.mime.startsWith("image/")) {
+                Text("The photo will be shrunk automatically to save space.", style = MaterialTheme.typography.labelMedium)
+            }
+            problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            TextButton(onClick = onRemove) { Text("Remove") }
+        }
+    }
+}
+
+// ---------- Batch time and entry/exit sessions ----------
+
+private fun parseBatchTime(t: String): Pair<Int, Int>? {
+    val parts = t.trim().split(":")
+    if (parts.size != 2) return null
+    val h = parts[0].toIntOrNull() ?: return null
+    val m = parts[1].toIntOrNull() ?: return null
+    if (h !in 0..23 || m !in 0..59) return null
+    return h to m
+}
+
+fun batchLabel(t: String): String {
+    val (h, m) = parseBatchTime(t) ?: return ""
+    val c = Calendar.getInstance()
+    c.set(Calendar.HOUR_OF_DAY, h)
+    c.set(Calendar.MINUTE, m)
+    return SimpleDateFormat("h:mm a", Locale.getDefault()).format(c.time)
+}
+
+/**
+ * Entry/exit status only counts from 1 hour before the student's batch time.
+ * With no batch time set it falls back to "today only" (clears at midnight).
+ */
+fun currentPresence(p: Presence?, batchTime: String): Presence? {
+    if (p == null) return null
+    val latest = maxOf(p.entryAt?.toDate()?.time ?: 0L, p.exitAt?.toDate()?.time ?: 0L)
+    if (latest == 0L) return null
+    val hm = parseBatchTime(batchTime) ?: return if (p.date == today()) p else null
+    val now = Calendar.getInstance()
+    val reset = Calendar.getInstance().apply {
+        set(Calendar.HOUR_OF_DAY, hm.first)
+        set(Calendar.MINUTE, hm.second)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+        add(Calendar.HOUR_OF_DAY, -1)
+    }
+    if (now.before(reset)) {
+        reset.add(Calendar.DAY_OF_YEAR, -1)
+    }
+    return if (latest >= reset.timeInMillis) p else null
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TimeField(label: String, value: String, onChange: (String) -> Unit) {
+    var isOpen by remember { mutableStateOf(false) }
+    val shown = batchLabel(value).ifBlank { "Not set" }
+    OutlinedButton(onClick = { isOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("$label: $shown") }
+    if (isOpen) {
+        val init = parseBatchTime(value) ?: (16 to 0)
+        val st = rememberTimePickerState(init.first, init.second, false)
+        AlertDialog(
+            onDismissRequest = { isOpen = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    onChange(String.format(Locale.US, "%02d:%02d", st.hour, st.minute))
+                    isOpen = false
+                }) { Text("OK") }
+            },
+            dismissButton = {
+                Row {
+                    if (value.isNotBlank()) TextButton(onClick = { onChange(""); isOpen = false }) { Text("Clear") }
+                    TextButton(onClick = { isOpen = false }) { Text("Cancel") }
+                }
+            },
+            text = { TimePicker(state = st) }
+        )
+    }
+}
+
+fun prettyDate(iso: String): String {
+    val p = parseIsoDate(iso) ?: return iso
+    val c = Calendar.getInstance()
+    c.clear()
+    c.set(p.first, p.second - 1, p.third)
+    return SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(c.time)
+}
+
+fun prettyDayMonth(iso: String): String {
+    val p = parseIsoDate(iso) ?: return iso
+    val c = Calendar.getInstance()
+    c.clear()
+    c.set(p.first, p.second - 1, p.third)
+    return SimpleDateFormat("d MMM", Locale.getDefault()).format(c.time)
+}
+
+// ---------- Shared UI pieces and helpers ----------
+
+@Composable
+fun Avatar(name: String, size: Dp = 44.dp) {
+    val initials = name.trim().split(" ").filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
+    Box(Modifier.size(size).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
+        Text(initials, color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.titleMedium)
+    }
+}
+
+@Composable
+fun StatusChip(text: String, container: Color, content: Color) {
+    Surface(color = container, shape = RoundedCornerShape(8.dp)) {
+        Text(text, color = content, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+    }
+}
+
+val GoldContainer = Color(0xFFFFE9B3)
+
+fun clockText(t: Timestamp): String =
+    SimpleDateFormat("h:mm a", Locale.getDefault()).format(t.toDate())
+
+/** Active students whose birthday is today, with the age they turn. */
+fun birthdaysToday(students: List<Student>): List<Pair<Student, Int>> {
+    val now = Calendar.getInstance()
+    val ty = now.get(Calendar.YEAR)
+    val tm = now.get(Calendar.MONTH) + 1
+    val td = now.get(Calendar.DAY_OF_MONTH)
+    return students.mapNotNull { s ->
+        val (y, m, d) = parseIsoDate(s.dob) ?: return@mapNotNull null
+        if (m == tm && d == td && isActive(s)) s to (ty - y) else null
+    }
+}
+
+/** Month-by-month fee state: label to PAID / PART / DUE (oldest months are treated as paid first). */
+fun feeMonths(s: Student, paid: Double): List<Pair<String, String>> {
+    val j = YearMonthKey.fromIso(s.joinDate) ?: return emptyList()
+    val end = s.endDate?.takeIf { it.isNotBlank() }?.let { YearMonthKey.fromIso(it) }
+    val now = YearMonthKey.now()
+    val last = if (end != null && end.isBefore(now)) end else now
+    if (last.isBefore(j) || s.monthlyFee <= 0) return emptyList()
+    val full = (paid / s.monthlyFee).toInt()
+    val part = paid - full * s.monthlyFee > 0.5
+    val out = mutableListOf<Pair<String, String>>()
+    var m = j
+    var i = 0
+    while (!m.isAfter(last)) {
+        val state = when {
+            i < full -> "PAID"
+            i == full && part -> "PART"
+            else -> "DUE"
+        }
+        val label = m.shortMonthName() + (if (j.year != last.year) " ${m.year % 100}" else "")
+        out += label to state
+        m = m.plusMonths(1)
+        i++
+    }
+    return out
+}
+
+fun Announcement.visibleTo(s: Student?): Boolean =
+    audience == "ALL" || (s != null && (audience == "class:${s.grade}" || audience == "batch:${s.batchTime}"))
+
+fun audienceLabel(a: String): String = when {
+    a == "ALL" -> "Everyone"
+    a.startsWith("class:") -> "Class ${a.removePrefix("class:")}"
+    a.startsWith("batch:") -> "Batch ${batchLabel(a.removePrefix("batch:"))}"
+    else -> a
+}
+
+fun fileIcon(mime: String, name: String): String = when {
+    mime.startsWith("image/") -> "🖼"
+    mime == "application/pdf" -> "📄"
+    mime.contains("word") -> "📝"
+    mime.contains("presentation") || mime.contains("powerpoint") -> "📊"
+    name.endsWith(".pdf", true) -> "📄"
+    else -> "📎"
+}
+
+/** Active students whose next birthday is within the coming days (not today), soonest first. */
+fun upcomingBirthdays(students: List<Student>, days: Int = 7): List<Triple<Student, String, Int>> {
+    val now = Calendar.getInstance().apply {
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }
+    val todayYear = now.get(Calendar.YEAR)
+    val todayMs = now.timeInMillis
+    return students.filter { isActive(it) }.mapNotNull { s ->
+        val (by, bm, bd) = parseIsoDate(s.dob) ?: return@mapNotNull null
+        val next = Calendar.getInstance().apply {
+            clear()
+            set(todayYear, bm - 1, bd)
+        }
+        if (next.timeInMillis < todayMs) {
+            next.set(Calendar.YEAR, todayYear + 1)
+        }
+        val diffDays = ((next.timeInMillis - todayMs + 43_200_000L) / 86_400_000L).toInt()
+        if (diffDays in 1..days) {
+            val iso = String.format(
+                Locale.US,
+                "%04d-%02d-%02d",
+                next.get(Calendar.YEAR),
+                next.get(Calendar.MONTH) + 1,
+                next.get(Calendar.DAY_OF_MONTH)
+            )
+            Triple(s, iso, next.get(Calendar.YEAR) - by)
+        } else null
+    }.sortedBy { it.second }
+}
+
+fun formatTimeFromDate(d: Date): String =
+    SimpleDateFormat("h:mm a", Locale.getDefault()).format(d)

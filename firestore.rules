@@ -1,0 +1,292 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Google Sign-In tokens always carry email_verified == true.
+    function signedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function hasProfile() {
+      return signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function profile() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isTeacher() {
+      return hasProfile() && profile().role == 'TEACHER';
+    }
+
+    function ownedIds(d) {
+      return d.get('studentIds', []);
+    }
+
+    function isParentOf(sid) {
+      return hasProfile() && profile().role == 'PARENT' && sid in ownedIds(profile());
+    }
+
+    function isValidTimestampOrNull(v) {
+      return v == null || (v is timestamp && v <= request.time);
+    }
+
+    function isBoundedString(v, maxLen) {
+      return v is string && v.size() <= maxLen;
+    }
+
+    function isValidStudent(d) {
+      return d.keys().hasAll(['name', 'joinDate', 'monthlyFee'])
+        && d.keys().hasOnly([
+          'name', 'dob', 'joinDate', 'endDate', 'monthlyFee',
+          'guardianName', 'phone', 'grade', 'subjects', 'notes', 'parentCode', 'batchTime'
+        ])
+        && isBoundedString(d.name, 120) && d.name.size() > 0
+        && isBoundedString(d.joinDate, 16) && d.joinDate.size() > 0
+        && (d.get('endDate', null) == null || isBoundedString(d.endDate, 16))
+        && d.monthlyFee is number && d.monthlyFee >= 0 && d.monthlyFee <= 10000000
+        && isBoundedString(d.get('dob', ''), 16)
+        && isBoundedString(d.get('guardianName', ''), 120)
+        && isBoundedString(d.get('phone', ''), 32)
+        && isBoundedString(d.get('grade', ''), 40)
+        && isBoundedString(d.get('subjects', ''), 200)
+        && isBoundedString(d.get('notes', ''), 1000)
+        && isBoundedString(d.get('parentCode', ''), 16)
+        && isBoundedString(d.get('batchTime', ''), 10);
+    }
+
+    function isValidAttendance(d) {
+      return d.keys().hasAll(['studentId', 'date', 'present'])
+        && d.keys().hasOnly(['studentId', 'date', 'present'])
+        && isBoundedString(d.studentId, 128) && d.studentId.size() > 0
+        && isBoundedString(d.date, 16) && d.date.size() > 0
+        && d.present is bool;
+    }
+
+    function isValidPayment(d) {
+      return d.keys().hasAll(['studentId', 'date', 'amount', 'mode'])
+        && d.keys().hasOnly(['studentId', 'date', 'amount', 'mode', 'note', 'createdAt'])
+        && isBoundedString(d.studentId, 128) && d.studentId.size() > 0
+        && isBoundedString(d.date, 16) && d.date.size() > 0
+        && d.amount is number && d.amount > 0 && d.amount <= 10000000
+        && isBoundedString(d.mode, 40)
+        && isBoundedString(d.get('note', ''), 300)
+        && (!('createdAt' in d) || (d.createdAt is timestamp && d.createdAt <= request.time));
+    }
+
+    function isValidHomework(d) {
+      return d.keys().hasAll(['studentId', 'title', 'fileName', 'uploadedBy', 'date'])
+        && d.keys().hasOnly([
+          'studentId', 'title', 'fileName', 'mime', 'sizeKb',
+          'uploadedBy', 'date', 'dueDate', 'createdAt'
+        ])
+        && isBoundedString(d.studentId, 128) && d.studentId.size() > 0
+        && isBoundedString(d.title, 200) && d.title.size() > 0
+        && isBoundedString(d.fileName, 200) && d.fileName.size() > 0
+        && isBoundedString(d.get('mime', ''), 120)
+        && d.get('sizeKb', 0) is number && d.get('sizeKb', 0) >= 0 && d.get('sizeKb', 0) <= 2000
+        && d.uploadedBy in ['Teacher', 'Parent']
+        && isBoundedString(d.date, 16) && d.date.size() > 0
+        && isBoundedString(d.get('dueDate', ''), 16)
+        && (!('createdAt' in d) || (d.createdAt is timestamp && d.createdAt <= request.time));
+    }
+
+    function isValidClaim(d) {
+      return d.keys().hasAll(['studentId', 'amount', 'date', 'status'])
+        && d.keys().hasOnly([
+          'studentId', 'amount', 'date', 'note', 'status',
+          'proofName', 'proofMime', 'createdAt', 'decidedAt'
+        ])
+        && isBoundedString(d.studentId, 128) && d.studentId.size() > 0
+        && d.amount is number && d.amount > 0 && d.amount <= 10000000
+        && isBoundedString(d.date, 16) && d.date.size() > 0
+        && isBoundedString(d.get('note', ''), 300)
+        && d.status in ['PENDING', 'CONFIRMED', 'REJECTED']
+        && isBoundedString(d.get('proofName', ''), 200)
+        && isBoundedString(d.get('proofMime', ''), 120)
+        && (!('createdAt' in d) || (d.createdAt is timestamp && d.createdAt <= request.time))
+        && (!('decidedAt' in d) || (d.decidedAt is timestamp && d.decidedAt <= request.time));
+    }
+
+    function isValidAnnouncement(d) {
+      return d.keys().hasAll(['title', 'date', 'audience'])
+        && d.keys().hasOnly(['title', 'body', 'date', 'audience', 'validUntil', 'createdAt'])
+        && isBoundedString(d.title, 200) && d.title.size() > 0
+        && isBoundedString(d.get('body', ''), 2000)
+        && isBoundedString(d.date, 16) && d.date.size() > 0
+        && isBoundedString(d.audience, 80) && d.audience.size() > 0
+        && isBoundedString(d.get('validUntil', ''), 16)
+        && (!('createdAt' in d) || (d.createdAt is timestamp && d.createdAt <= request.time));
+    }
+
+    // Login profile. Created once by the account owner. Role is immutable.
+    match /users/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow list: if false;
+      allow create: if signedIn() && request.auth.uid == uid
+        && !exists(/databases/$(database)/documents/users/$(uid))
+        && isBoundedString(request.resource.data.name, 100) && request.resource.data.name.size() > 0
+        && (!('createdAt' in request.resource.data)
+            || (request.resource.data.createdAt is timestamp && request.resource.data.createdAt <= request.time))
+        && (
+          (request.resource.data.role == 'TEACHER'
+            && request.resource.data.keys().hasOnly(['role', 'name', 'createdAt']))
+          ||
+          (request.resource.data.role == 'PARENT'
+            && request.resource.data.keys().hasOnly(['role', 'name', 'studentIds', 'parentCode', 'createdAt'])
+            && isBoundedString(request.resource.data.parentCode, 16)
+            && request.resource.data.parentCode.size() == 8
+            && request.resource.data.studentIds is list
+            && request.resource.data.studentIds.size() == 1
+            && exists(/databases/$(database)/documents/codes/$(request.resource.data.parentCode))
+            && get(/databases/$(database)/documents/codes/$(request.resource.data.parentCode)).data.studentId
+               == request.resource.data.studentIds[0])
+        );
+      // A parent can add another child by entering a valid 8-char parent code.
+      allow update: if signedIn() && request.auth.uid == uid
+        && resource.data.role == 'PARENT'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['studentIds', 'lastCode'])
+        && request.resource.data.studentIds is list
+        && request.resource.data.studentIds.size() == ownedIds(resource.data).size() + 1
+        && request.resource.data.studentIds.size() <= 10
+        && request.resource.data.studentIds.hasAll(ownedIds(resource.data))
+        && isBoundedString(request.resource.data.lastCode, 16)
+        && request.resource.data.lastCode.size() == 8
+        && exists(/databases/$(database)/documents/codes/$(request.resource.data.lastCode))
+        && get(/databases/$(database)/documents/codes/$(request.resource.data.lastCode)).data.studentId
+           in request.resource.data.studentIds;
+      allow delete: if false;
+    }
+
+    // Parent invite codes: lookup by exact code only, never listable.
+    match /codes/{code} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create, update: if isTeacher()
+        && request.resource.data.keys().hasOnly(['studentId'])
+        && isBoundedString(request.resource.data.studentId, 128)
+        && request.resource.data.studentId.size() > 0;
+      allow delete: if isTeacher();
+    }
+
+    match /students/{id} {
+      allow read: if isTeacher() || isParentOf(id);
+      allow create: if isTeacher() && isValidStudent(request.resource.data);
+      allow update: if (isTeacher() && isValidStudent(request.resource.data))
+        || (isParentOf(id)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['phone', 'guardianName'])
+            && isBoundedString(request.resource.data.phone, 32)
+            && isBoundedString(request.resource.data.guardianName, 120));
+      allow delete: if isTeacher();
+    }
+
+    match /attendance/{id} {
+      allow read: if isTeacher() || isParentOf(resource.data.studentId);
+      allow create, update: if isTeacher() && isValidAttendance(request.resource.data);
+      allow delete: if isTeacher();
+    }
+
+    match /payments/{id} {
+      allow read: if isTeacher() || isParentOf(resource.data.studentId);
+      allow create: if isTeacher() && isValidPayment(request.resource.data);
+      allow update: if false;
+      allow delete: if isTeacher();
+    }
+
+    match /homework/{id} {
+      allow read: if isTeacher() || isParentOf(resource.data.studentId);
+      allow create: if isValidHomework(request.resource.data)
+        && (isTeacher()
+            || (isParentOf(request.resource.data.studentId)
+                && request.resource.data.uploadedBy == 'Parent'));
+      allow delete: if isTeacher()
+        || (isParentOf(resource.data.studentId) && resource.data.uploadedBy == 'Parent');
+      allow update: if false;
+    }
+
+    match /homeworkData/{id} {
+      allow read: if isTeacher() || isParentOf(resource.data.studentId);
+      allow create: if (isTeacher() || isParentOf(request.resource.data.studentId))
+        && request.resource.data.keys().hasAll(['studentId', 'data'])
+        && request.resource.data.keys().hasOnly(['studentId', 'data'])
+        && isBoundedString(request.resource.data.data, 1000000);
+      allow delete: if isTeacher() || isParentOf(resource.data.studentId);
+      allow update: if false;
+    }
+
+    match /paymentClaims/{id} {
+      allow read: if isTeacher() || isParentOf(resource.data.studentId);
+      allow create: if isParentOf(request.resource.data.studentId)
+        && request.resource.data.status == 'PENDING'
+        && isValidClaim(request.resource.data);
+      allow update: if isTeacher()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'decidedAt'])
+        && request.resource.data.status in ['CONFIRMED', 'REJECTED']
+        && (!('decidedAt' in request.resource.data)
+            || (request.resource.data.decidedAt is timestamp && request.resource.data.decidedAt <= request.time));
+      allow delete: if isTeacher();
+    }
+
+    match /claimProofs/{id} {
+      allow read: if isTeacher() || isParentOf(resource.data.studentId);
+      allow create: if isParentOf(request.resource.data.studentId)
+        && request.resource.data.keys().hasAll(['studentId', 'data'])
+        && request.resource.data.keys().hasOnly(['studentId', 'data'])
+        && isBoundedString(request.resource.data.data, 1000000);
+      allow delete: if isTeacher();
+      allow update: if false;
+    }
+
+    match /chats/{sid} {
+      allow read: if isTeacher() || isParentOf(sid);
+      allow write: if (isTeacher() || isParentOf(sid))
+        && request.resource.data.keys().hasOnly([
+          'lastText', 'lastAt', 'lastSenderRole', 'lastSenderName', 'teacherReadAt', 'parentReadAt'
+        ])
+        && isBoundedString(request.resource.data.get('lastText', ''), 120)
+        && (!('lastAt' in request.resource.data) || isValidTimestampOrNull(request.resource.data.lastAt))
+        && (!('teacherReadAt' in request.resource.data) || isValidTimestampOrNull(request.resource.data.teacherReadAt))
+        && (!('parentReadAt' in request.resource.data) || isValidTimestampOrNull(request.resource.data.parentReadAt));
+    }
+
+    match /messages/{id} {
+      allow read: if isTeacher() || isParentOf(resource.data.studentId);
+      allow create: if request.resource.data.keys().hasAll(['studentId', 'text', 'senderRole', 'senderName'])
+        && request.resource.data.keys().hasOnly(['studentId', 'text', 'senderRole', 'senderName', 'createdAt'])
+        && request.resource.data.text is string
+        && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 1000
+        && isBoundedString(request.resource.data.senderName, 100)
+        && (!('createdAt' in request.resource.data)
+            || (request.resource.data.createdAt is timestamp && request.resource.data.createdAt <= request.time))
+        && ((isTeacher() && request.resource.data.senderRole == 'TEACHER')
+            || (isParentOf(request.resource.data.studentId) && request.resource.data.senderRole == 'PARENT'));
+      allow delete: if isTeacher();
+      allow update: if false;
+    }
+
+    match /presence/{sid} {
+      allow read: if isTeacher() || isParentOf(sid);
+      allow create, update: if isTeacher()
+        && request.resource.data.keys().hasOnly(['date', 'entryAt', 'exitAt'])
+        && isBoundedString(request.resource.data.get('date', ''), 16)
+        && isValidTimestampOrNull(request.resource.data.get('entryAt', null))
+        && isValidTimestampOrNull(request.resource.data.get('exitAt', null));
+      allow delete: if isTeacher();
+    }
+
+    match /settings/{doc} {
+      allow read: if hasProfile();
+      allow write: if isTeacher()
+        && request.resource.data.keys().hasOnly(['upiId', 'payeeName', 'centreName'])
+        && isBoundedString(request.resource.data.get('upiId', ''), 120)
+        && isBoundedString(request.resource.data.get('payeeName', ''), 120)
+        && isBoundedString(request.resource.data.get('centreName', ''), 120);
+    }
+
+    match /announcements/{id} {
+      allow read: if hasProfile();
+      allow create, update: if isTeacher() && isValidAnnouncement(request.resource.data);
+      allow delete: if isTeacher();
+    }
+  }
+}

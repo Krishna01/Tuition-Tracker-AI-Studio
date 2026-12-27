@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Tuition Tracker</string>
+    <string name="auth_sign_in_google">Sign in with Google</string>
+</resources>
