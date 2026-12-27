@@ -587,4 +587,57 @@
 
     <string name="export_holidays_csv">సెలవులు (CSV)</string>
     <string name="export_progress_csv">ప్రగతి &amp; పరీక్ష మార్కులు (CSV)</string>
+
+    <!-- Student form top bar & discard confirmation -->
+    <string name="student_more_options">మరిన్ని ఎంపికలు</string>
+    <string name="student_discard_title">మార్పులను విస్మరించాలా?</string>
+    <string name="student_discard_body">మీరు సేవ్ చేయని మార్పులు పోతాయి.</string>
+    <string name="student_discard_confirm">విస్మరించండి</string>
+    <string name="student_keep_editing">సవరణ కొనసాగించండి</string>
+
+    <!-- Dashboard fee breakdowns -->
+    <string name="dash_received_in_month">%1$s లో వసూలైన మొత్తం</string>
+    <string name="dash_received_all_time">మొత్తం ఇప్పటి వరకు: %1$s</string>
+    <string name="dash_total_pending_today">ఈరోజు వరకు మొత్తం బకాయి</string>
+    <string name="dash_total_pending">మొత్తం బకాయి</string>
+    <string name="dash_earlier_months">మునుపటి నెలలు</string>
+    <string name="dash_this_month">ఈ నెల</string>
+    <string name="dash_paid_this_month">ఈ నెల చెల్లించినది</string>
+    <string name="dash_earlier_months_amount">మునుపటి నెలలు: %1$s</string>
+    <string name="dash_this_month_amount">ఈ నెల: %1$s</string>
+    <string name="dash_oldest_first_note">చెల్లింపులు ముందుగా పాత బకాయిలను తీరుస్తాయి. చెల్లించని బకాయిలు ముందుకు చేరతాయి.</string>
+
+    <!-- Email/password auth, verification, password reset & re-auth -->
+    <string name="auth_or">లేదా</string>
+    <string name="auth_tab_sign_in">సైన్ ఇన్</string>
+    <string name="auth_tab_register">నమోదు చేయండి</string>
+    <string name="auth_email_label">ఇమెయిల్</string>
+    <string name="auth_password_label">పాస్‌వర్డ్</string>
+    <string name="auth_confirm_password_label">పాస్‌వర్డ్ నిర్ధారించండి</string>
+    <string name="auth_show_password">పాస్‌వర్డ్ చూపించు</string>
+    <string name="auth_hide_password">పాస్‌వర్డ్ దాచు</string>
+    <string name="auth_sign_in_email">ఇమెయిల్‌తో సైన్ ఇన్ చేయండి</string>
+    <string name="auth_register_email">ఖాతా సృష్టించండి</string>
+    <string name="auth_forgot_password">పాస్‌వర్డ్ మర్చిపోయారా?</string>
+    <string name="auth_reset_title">పాస్‌వర్డ్ రీసెట్ చేయండి</string>
+    <string name="auth_reset_body">మీ నమోదిత ఇమెయిల్ చిరునామాను నమోదు చేయండి. పాస్‌వర్డ్ రీసెట్ లింక్ పంపుతాము.</string>
+    <string name="auth_reset_send">లింక్ పంపండి</string>
+    <string name="auth_reset_sent">పాస్‌వర్డ్ రీసెట్ ఇమెయిల్ పంపబడింది. మీ ఇన్‌బాక్స్ చూడండి.</string>
+    <string name="auth_err_invalid_email">సరైన ఇమెయిల్ చిరునామాను నమోదు చేయండి</string>
+    <string name="auth_err_empty_password">మీ పాస్‌వర్డ్ నమోదు చేయండి</string>
+    <string name="auth_err_weak_password">పాస్‌వర్డ్ కనీసం 6 అక్షరాలు ఉండాలి</string>
+    <string name="auth_err_password_mismatch">పాస్‌వర్డ్‌లు సరిపోలడం లేదు</string>
+    <string name="auth_err_wrong_credentials">తప్పు ఇమెయిల్ లేదా పాస్‌వర్డ్</string>
+    <string name="auth_err_email_in_use">ఈ ఇమెయిల్‌తో ఇప్పటికే ఖాతా ఉంది</string>
+    <string name="auth_err_too_many_requests">చాలా ప్రయత్నాలు జరిగాయి. దయచేసి కొంతసేపటి తర్వాత మళ్లీ ప్రయత్నించండి.</string>
+    <string name="auth_err_network">ఇంటర్నెట్ కనెక్షన్ లేదు. దయచేసి మళ్లీ ప్రయత్నించండి.</string>
+    <string name="auth_err_wrong_password">తప్పు పాస్‌వర్డ్. దయచేసి మళ్లీ ప్రయత్నించండి.</string>
+    <string name="auth_verify_title">మీ ఇమెయిల్‌ను ధృవీకరించండి</string>
+    <string name="auth_verify_body">మేము %1$s కు ధృవీకరణ లింక్ పంపాము. కొనసాగడానికి ముందు దయచేసి మీ ఇమెయిల్‌లోని లింక్‌ను తెరవండి.</string>
+    <string name="auth_verify_hint">ఇమెయిల్ కనిపించకపోతే మీ స్పామ్ లేదా జంక్ ఫోల్డర్‌ను చూడండి.</string>
+    <string name="auth_verify_check">నేను నా ఇమెయిల్‌ను ధృవీకరించాను</string>
+    <string name="auth_verify_resend">ధృవీకరణ ఇమెయిల్ మళ్లీ పంపండి</string>
+    <string name="auth_verify_resent">ధృవీకరణ ఇమెయిల్ మళ్లీ పంపబడింది.</string>
+    <string name="auth_verify_not_yet">మీ ఇమెయిల్ ఇంకా ధృవీకరించబడలేదు. దయచేసి ముందుగా మీ ఇన్‌బాక్స్‌లోని లింక్‌ను క్లిక్ చేయండి.</string>
+    <string name="account_delete_reauth_password_note">ఖాతాను తొలగించడాన్ని నిర్ధారించడానికి మీ పాస్‌వర్డ్ నమోదు చేయండి.</string>
 </resources>

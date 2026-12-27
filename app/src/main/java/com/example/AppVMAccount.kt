@@ -8,6 +8,7 @@ import androidx.credentials.CredentialManager
 import androidx.lifecycle.viewModelScope
 import com.example.auth.ReauthResult
 import com.example.auth.reauthenticateWithGoogle
+import com.example.auth.reauthenticateWithPassword
 import com.example.data.OperationType
 import com.example.data.handleFirestoreError
 import kotlinx.coroutines.CancellationException
@@ -36,11 +37,12 @@ private val TEACHER_ERASABLE_COLLECTIONS = listOf(
 
 /**
  * Deletes the signed-in user's Tuition Tracker profile and Firebase Auth account.
- * Re-authenticates with Google first so cancelling leaves all cloud data intact.
+ * Re-authenticates with Google or password first so cancelling leaves all cloud data intact.
  */
 fun AppVM.deleteAccount(
     uiContext: Context,
     eraseAllTeacherData: Boolean,
+    password: String? = null,
     onResult: (error: String?, cancelled: Boolean) -> Unit
 ) {
     val currentUser = auth.currentUser ?: run {
@@ -49,10 +51,16 @@ fun AppVM.deleteAccount(
     }
     val uid = currentUser.uid
     val isTeacher = user?.role == "TEACHER"
+    val usePassword = usesPasswordAuth()
 
     viewModelScope.launch {
         try {
-            when (val reauth = reauthenticateWithGoogle(uiContext)) {
+            val reauth = if (usePassword) {
+                reauthenticateWithPassword(uiContext, password.orEmpty())
+            } else {
+                reauthenticateWithGoogle(uiContext)
+            }
+            when (reauth) {
                 ReauthResult.Cancelled -> {
                     onResult(null, true)
                     return@launch
@@ -80,8 +88,10 @@ fun AppVM.deleteAccount(
                 }
             }
 
-            // Remove user profile doc (if setup was completed).
-            db.collection("users").document(uid).delete().await()
+            // Remove user profile doc (if setup was completed and email is verified).
+            if (currentUser.isEmailVerified) {
+                db.collection("users").document(uid).delete().await()
+            }
 
             // Remove Firebase Auth account.
             currentUser.delete().await()
@@ -103,6 +113,8 @@ fun AppVM.deleteAccount(
                 }
                 user = null
                 signedIn = false
+                emailNeedsVerification = false
+                currentEmail = ""
                 message = str(R.string.account_deleted_msg)
             }
             onResult(null, false)

@@ -127,8 +127,13 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     var user by mutableStateOf<User?>(null)
         internal set
 
-    /** True when a Firebase Google account is signed in (profile may still need SetupScreen) */
+    /** True when a Firebase account is signed in (profile may still need SetupScreen) */
     var signedIn by mutableStateOf(false)
+        internal set
+    /** True when the signed-in account's email address is not yet verified */
+    var emailNeedsVerification by mutableStateOf(false)
+        internal set
+    var currentEmail by mutableStateOf("")
         internal set
     var ready by mutableStateOf(false)
         private set
@@ -216,7 +221,15 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         val cu = auth.currentUser ?: return
         try {
             signedIn = true
+            currentEmail = cu.email.orEmpty()
             profileError.value = null
+            if (!cu.isEmailVerified) {
+                clearLocalState()
+                user = null
+                emailNeedsVerification = true
+                return
+            }
+            emailNeedsVerification = false
             val d = db.collection("users").document(cu.uid).get().await()
             if (d.exists()) {
                 var u = (d.toObject(User::class.java) ?: User()).copy(id = cu.uid)
@@ -399,6 +412,8 @@ class AppVM(app: Application) : AndroidViewModel(app) {
                     auth.signOut()
                     user = null
                     signedIn = false
+                    emailNeedsVerification = false
+                    currentEmail = ""
                 }
             }
         }

@@ -485,5 +485,88 @@ class UtilTest {
         assertEquals(70, averageProgressPercent(records))
         assertNull(averageProgressPercent(listOf(records[1])))
     }
+
+    // ---------- feeBreakdown & feeBreakdownAll ----------
+
+    @Test
+    fun feeBreakdown_clearsOldestDuesFirstAndTracksPaidThisMonth() {
+        val s = student(
+            id = "s1",
+            joinDate = "2026-01-01",
+            monthlyFee = 1500.0,
+            feeHistory = listOf(
+                FeeChange("2026-01", 1000.0),
+                FeeChange("2026-03", 1500.0)
+            )
+        )
+        // As of 2026-04: earlier (Jan-Mar) = 1000+1000+1500 = 3500; this month (Apr) = 1500.
+        // Paid 2000 in Jan and 2000 in Apr -> total 4000.
+        // Oldest dues cleared first: 3500 earlier covered (earlierDue = 0), 500 left for Apr (thisMonthDue = 1000).
+        val pays = listOf(
+            Payment(id = "p1", studentId = "s1", date = "2026-01-10", amount = 2000.0),
+            Payment(id = "p2", studentId = "s1", date = "2026-04-05", amount = 2000.0),
+            Payment(id = "p3", studentId = "other", date = "2026-04-06", amount = 9999.0)
+        )
+
+        val b = feeBreakdown(s, pays, asOf = YearMonthKey(2026, 4))
+        assertEquals(0.0, b.earlierDue, 0.001)
+        assertEquals(1000.0, b.thisMonthDue, 0.001)
+        assertEquals(1000.0, b.totalPending, 0.001)
+        assertEquals(2000.0, b.paidThisMonth, 0.001)
+    }
+
+    @Test
+    fun feeBreakdown_carriesForwardUnpaidEarlierDuesWhenPartiallyPaid() {
+        val s = student(id = "s1", joinDate = "2026-01-01", monthlyFee = 1000.0)
+        // As of 2026-03: earlier (Jan-Feb) = 2000, this month (Mar) = 1000.
+        // Paid 500 in Mar -> clears part of Jan, leaving earlierDue = 1500, thisMonthDue = 1000.
+        val pays = listOf(
+            Payment(id = "p1", studentId = "s1", date = "2026-03-04", amount = 500.0)
+        )
+
+        val b = feeBreakdown(s, pays, asOf = YearMonthKey(2026, 3))
+        assertEquals(1500.0, b.earlierDue, 0.001)
+        assertEquals(1000.0, b.thisMonthDue, 0.001)
+        assertEquals(2500.0, b.totalPending, 0.001)
+        assertEquals(500.0, b.paidThisMonth, 0.001)
+    }
+
+    @Test
+    fun feeBreakdown_endedStudentHasZeroThisMonthDueAndEarlierRemainsIfUnpaid() {
+        val s = student(
+            id = "s1",
+            joinDate = "2026-01-01",
+            endDate = "2026-02-28",
+            monthlyFee = 1200.0
+        )
+        val pays = listOf(
+            Payment(id = "p1", studentId = "s1", date = "2026-01-10", amount = 1200.0)
+        )
+
+        val b = feeBreakdown(s, pays, asOf = YearMonthKey(2026, 4))
+        assertEquals(1200.0, b.earlierDue, 0.001)
+        assertEquals(0.0, b.thisMonthDue, 0.001)
+        assertEquals(1200.0, b.totalPending, 0.001)
+        assertEquals(0.0, b.paidThisMonth, 0.001)
+    }
+
+    @Test
+    fun feeBreakdownAll_sumsPerStudentWithoutHidingDuesWithOverpayment() {
+        val s1 = student(id = "s1", joinDate = "2026-02-01", monthlyFee = 1000.0)
+        val s2 = student(id = "s2", joinDate = "2026-02-01", monthlyFee = 1000.0)
+        // As of 2026-03: each expects 1000 earlier + 1000 this month = 2000.
+        // s1 paid 5000 (overpaid by 3000); s2 paid 400 in March.
+        val pays = listOf(
+            Payment(id = "p1", studentId = "s1", date = "2026-02-10", amount = 5000.0),
+            Payment(id = "p2", studentId = "s2", date = "2026-03-08", amount = 400.0)
+        )
+
+        val total = feeBreakdownAll(listOf(s1, s2), pays, asOf = YearMonthKey(2026, 3))
+        assertEquals(600.0, total.earlierDue, 0.001)
+        assertEquals(1000.0, total.thisMonthDue, 0.001)
+        assertEquals(1600.0, total.totalPending, 0.001)
+        assertEquals(400.0, total.paidThisMonth, 0.001)
+    }
 }
+
 

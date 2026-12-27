@@ -1,6 +1,6 @@
 # Privacy Policy — Tuition Tracker
 
-**Effective date:** 2026-12-26  
+**Effective date:** 2026-12-27  
 **App package:** `com.aistudio.tuitiontracker.mkrqzp`  
 **Contact / Data Controller:** `[Replace with your full name or tuition centre name]`  
 **Support email:** `bk.chaitanya01@gmail.com` *(replace with your preferred public support email if different)*
@@ -14,13 +14,16 @@ This Privacy Policy explains how **Tuition Tracker** (“the app”, “we”, �
 Depending on whether you use the app as a **Teacher** or a **Student / Parent**, the following data is processed:
 
 ### Account & Authentication Data
-- **Google Account details** obtained through Google Sign-In (Jetpack Credential Manager) and Firebase Authentication: your display name, verified email address, and Firebase user ID (UID).
+- **Sign-in details** managed by Firebase Authentication:
+  - **Google Sign-In** (Jetpack Credential Manager): your display name, verified email address, and Firebase user ID (UID).
+  - **Email & password sign-in:** your email address, Firebase user ID (UID), and email verification status. Passwords are handled directly by Google Firebase Authentication and are never stored by the app in plaintext or Firestore.
 - **Selected role** (`TEACHER` or `PARENT`) and linked **8-character parent invite codes**.
 
 ### Student & Tuition Records (entered by the teacher or linked parent)
-- **Student details:** name, optional date of birth, joining/ending dates, class/grade, subjects, batch start time, monthly fee amount, and teacher notes.
+- **Student details:** name, optional date of birth, joining/ending dates, class/grade, subjects, batch start time, monthly fee amount (including optional fee change history), and teacher notes.
 - **Parent / guardian contact details:** guardian name and phone number (parents may edit their own contact details).
-- **Attendance & Entry/Exit:** daily present/absent records and daily class entry/exit timestamps.
+- **Attendance, Holidays & Entry/Exit:** daily present/absent records, tuition holiday dates and titles, and daily class entry/exit timestamps.
+- **Progress records:** optional test titles, dates, marks scored, maximum marks, and teacher notes per student.
 
 ### Payments & Fee Claims
 - **Fee payment records:** amount, date, payment mode (e.g., Cash, UPI, Bank), receipt number, and optional notes.
@@ -45,8 +48,8 @@ Depending on whether you use the app as a **Teacher** or a **Student / Parent**,
 ## 2. How We Use Information
 
 We use collected information solely to provide the core features of Tuition Tracker:
-- Authenticate teachers and parents and link parents to the correct child(ren).
-- Manage student profiles, attendance, daily entry/exit status, fees, receipts, homework, announcements, and parent–teacher messaging.
+- Authenticate teachers and parents (via Google Sign-In or verified email/password), send email verification and password reset emails, and link parents to the correct child(ren).
+- Manage student profiles, attendance, holidays, daily entry/exit status, progress/test scores, fees, receipts, homework, announcements, and parent–teacher messaging.
 - Display the app in the user’s chosen language (English, Hindi, or Telugu).
 - Prevent unauthorized access and enforce account/family isolation.
 
@@ -67,9 +70,9 @@ If you export CSV/PDF reports or send an SMS reminder, those files/messages are 
 
 ## 4. Access Control & Security
 
-- Every account must authenticate with a verified Google account.
+- Every account must authenticate with either a verified Google account or an email/password account whose email address has been verified via Firebase Authentication. Access to the app and Firestore data is blocked until email verification is complete.
 - **Firestore Security Rules** strictly isolate family data: a parent can read only records belonging to student IDs linked to their account via teacher-issued 8-character codes, and cannot read other families’ data or gain teacher permissions.
-- Teacher write access is restricted to the verified, allowlisted teacher account.
+- Teacher write access is restricted to the verified, allowlisted teacher email address.
 
 ---
 
@@ -85,15 +88,15 @@ We retain account and tuition records only as long as the account remains active
 
 ### How to Delete Your Account In-App
 1. Sign in to **Tuition Tracker**.
-2. Open the navigation menu (**☰**) and tap **Delete account** (also available on the initial profile setup screen).
-3. Confirm your choice and re-authenticate with Google when prompted.
+2. Open the navigation menu (**☰**) and tap **Delete account** (also available on the email verification screen and the initial profile setup screen).
+3. Confirm your choice and re-authenticate with **Google** (for Google accounts) or your **password** (for email/password accounts) when prompted.
 
 **What is deleted:**
-- **Parents:** your Tuition Tracker profile document (`users/{uid}`), Firebase Authentication login, local child preference, and app notifications are deleted immediately. Your underlying Google account is **not** deleted. Attendance, fee, and teacher records for the student are managed by the teacher; contact the teacher if you also want those student records removed.
-- **Teachers:** your profile document and Firebase Authentication login are deleted immediately. You may also check the optional box in the deletion dialog to permanently erase all student, attendance, fee, homework, payment claim, message, announcement, and payment setting records stored in Firestore.
+- **Parents:** your Tuition Tracker profile document (`users/{uid}`, if created), Firebase Authentication login, local child preference, and app notifications are deleted immediately. Your underlying Google account (if used) is **not** deleted. Attendance, fee, progress, and teacher records for the student are managed by the teacher; contact the teacher if you also want those student records removed.
+- **Teachers:** your profile document and Firebase Authentication login are deleted immediately. You may also check the optional box in the deletion dialog to permanently erase all student, attendance, holiday, progress, fee, homework, payment claim, message, announcement, and payment setting records stored in Firestore.
 
 ### Web / Email Deletion Request
-If you have uninstalled the app or cannot sign in, email **`bk.chaitanya01@gmail.com`** from your registered Google account with the subject **“Delete my Tuition Tracker account”**. We will verify ownership and delete your account within **7 business days**.
+If you have uninstalled the app or cannot sign in, email **`bk.chaitanya01@gmail.com`** from your registered account email with the subject **“Delete my Tuition Tracker account”**. We will verify ownership and delete your account within **7 business days**.
 
 ---
 

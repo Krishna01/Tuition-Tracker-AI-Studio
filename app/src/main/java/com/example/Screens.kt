@@ -1,6 +1,7 @@
 package com.example
 
 import android.content.Intent
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,6 +18,9 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.BeachAccess
 import androidx.compose.material.icons.outlined.Cake
 import androidx.compose.material.icons.outlined.CalendarMonth
@@ -162,7 +166,9 @@ private fun TeacherHome(
         currentPresence(presence.find { it.id == s.id }, s.batchTime)?.let { it.entryAt != null && it.exitAt == null } == true
     }
     val pendingClaims = claims.count { it.status == "PENDING" }
-    val stats = students.map { feeStat(it, pays) }
+    val thisMonth = remember { YearMonthKey.now() }
+    val breakdown = remember(students, pays, thisMonth) { feeBreakdownAll(students, pays, thisMonth) }
+    val allTimeReceived = remember(pays) { pays.sumOf { it.amount } }
 
     if (todayHoliday != null) {
         Card(
@@ -223,9 +229,47 @@ private fun TeacherHome(
             Modifier.weight(1f)
         ) { go("students") }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        StatCard(stringResource(R.string.dash_fees_received), inr(pays.sumOf { it.amount }), Modifier.weight(1f))
-        StatCard(stringResource(R.string.dash_fees_pending), inr(stats.sumOf { it.due.coerceAtLeast(0.0) }), Modifier.weight(1f))
+    Row(
+        Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Card(Modifier.weight(1f).fillMaxHeight().testTag("teacher_received_card")) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    stringResource(R.string.dash_received_in_month, thisMonth.shortMonthName()),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(inr(breakdown.paidThisMonth), style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    stringResource(R.string.dash_received_all_time, inr(allTimeReceived)),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        Card(Modifier.weight(1f).fillMaxHeight().testTag("teacher_pending_card")) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    stringResource(R.string.dash_total_pending_today),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(inr(breakdown.totalPending), style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    stringResource(R.string.dash_earlier_months_amount, inr(breakdown.earlierDue)),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    stringResource(R.string.dash_this_month_amount, inr(breakdown.thisMonthDue)),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
     }
     MonthlySummaryCard(vm, students, pays, att)
     Card(Modifier.fillMaxWidth()) {
@@ -307,7 +351,8 @@ private fun ParentHome(
         )
         return
     }
-    val due = feeStat(s, pays).due.coerceAtLeast(0.0)
+    val breakdown = remember(s, pays) { feeBreakdown(s, pays) }
+    val due = breakdown.totalPending
     val mine = nonHolidayAttendance(att.filter { it.studentId == s.id }, holidays)
     val pct = if (mine.isEmpty()) "–" else "${mine.count { it.present } * 100 / mine.size}%"
     val pr = currentPresence(presence.find { it.id == s.id }, s.batchTime)
@@ -316,25 +361,11 @@ private fun ParentHome(
         pr?.entryAt != null -> stringResource(R.string.presence_in_class_since, clockText(pr.entryAt))
         else -> stringResource(R.string.presence_not_arrived)
     }
-    Card(
-        Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = if (due > 0) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer
-        )
-    ) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.dash_fees_label), style = MaterialTheme.typography.labelMedium)
-                Text(
-                    if (due > 0) stringResource(R.string.dash_amount_pending, inr(due)) else stringResource(R.string.dash_all_fees_paid),
-                    style = MaterialTheme.typography.titleLarge
-                )
-            }
-            if (due > 0) Button(onClick = { go("fees") }, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) {
-                Text(stringResource(R.string.dash_pay_now))
-            }
-        }
-    }
+    ParentFeeBreakdownCard(
+        headerLabel = stringResource(R.string.dash_total_pending),
+        breakdown = breakdown,
+        onPayNow = { go("fees") }
+    )
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ShortcutTile(
             Icons.Outlined.CalendarMonth,
@@ -431,26 +462,12 @@ private fun AllKidsHome(
     go: (String) -> Unit
 ) {
     val kids = students.filter { it.id in user.children() }
-    val due = kids.sumOf { feeStat(it, pays).due.coerceAtLeast(0.0) }
-    Card(
-        Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = if (due > 0) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer
-        )
-    ) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.dash_fees_all_children), style = MaterialTheme.typography.labelMedium)
-                Text(
-                    if (due > 0) stringResource(R.string.dash_amount_pending, inr(due)) else stringResource(R.string.dash_all_fees_paid),
-                    style = MaterialTheme.typography.titleLarge
-                )
-            }
-            if (due > 0) Button(onClick = { go("fees") }, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) {
-                Text(stringResource(R.string.dash_pay_now))
-            }
-        }
-    }
+    val breakdown = remember(kids, pays) { feeBreakdownAll(kids, pays) }
+    ParentFeeBreakdownCard(
+        headerLabel = stringResource(R.string.dash_fees_all_children),
+        breakdown = breakdown,
+        onPayNow = { go("fees") }
+    )
     kids.forEach { k ->
         val d = feeStat(k, pays).due.coerceAtLeast(0.0)
         val mine = nonHolidayAttendance(att.filter { it.studentId == k.id }, holidays)
@@ -594,6 +611,62 @@ fun StudentList(vm: AppVM, onAdd: () -> Unit, onOpen: (String) -> Unit) {
 private fun isActive(it: Student): Boolean = isActive(s = it)
 
 @Composable
+private fun ParentFeeBreakdownCard(
+    headerLabel: String,
+    breakdown: FeeBreakdown,
+    onPayNow: () -> Unit
+) {
+    val due = breakdown.totalPending
+    val bg = if (due > 0) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer
+    val fg = if (due > 0) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer
+    Card(
+        Modifier.fillMaxWidth().testTag("parent_fee_breakdown_card"),
+        colors = CardDefaults.cardColors(containerColor = bg)
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(headerLabel, style = MaterialTheme.typography.labelMedium, color = fg.copy(alpha = 0.85f))
+                    Text(
+                        if (due > 0) stringResource(R.string.dash_amount_pending, inr(due)) else stringResource(R.string.dash_all_fees_paid),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = fg
+                    )
+                }
+                if (due > 0) {
+                    Button(
+                        onClick = onPayNow,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                    ) {
+                        Text(stringResource(R.string.dash_pay_now))
+                    }
+                }
+            }
+            HorizontalDivider(color = fg.copy(alpha = 0.16f))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.dash_earlier_months), style = MaterialTheme.typography.labelSmall, color = fg.copy(alpha = 0.8f))
+                    Text(inr(breakdown.earlierDue), style = MaterialTheme.typography.titleSmall, color = fg)
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.dash_this_month), style = MaterialTheme.typography.labelSmall, color = fg.copy(alpha = 0.8f))
+                    Text(inr(breakdown.thisMonthDue), style = MaterialTheme.typography.titleSmall, color = fg)
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.dash_paid_this_month), style = MaterialTheme.typography.labelSmall, color = fg.copy(alpha = 0.8f))
+                    Text(inr(breakdown.paidThisMonth), style = MaterialTheme.typography.titleSmall, color = fg)
+                }
+            }
+            Text(
+                stringResource(R.string.dash_oldest_first_note),
+                style = MaterialTheme.typography.labelSmall,
+                color = fg.copy(alpha = 0.78f)
+            )
+        }
+    }
+}
+
+@Composable
 private fun FormSection(title: String, content: @Composable ColumnScope.() -> Unit) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -603,6 +676,7 @@ private fun FormSection(title: String, content: @Composable ColumnScope.() -> Un
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StudentForm(vm: AppVM, id: String?, done: () -> Unit) {
     val students by vm.students.collectAsState()
@@ -611,151 +685,262 @@ fun StudentForm(vm: AppVM, id: String?, done: () -> Unit) {
     val ex = students.find { it.id == id }
 
     val ctx = LocalContext.current
+    val formTitle = stringResource(if (id == null) R.string.nav_add_student else R.string.nav_edit_student)
 
     if (id != null && ex == null) {
         val loading = vm.isLoading(loaded, errors, "students")
         val err = vm.errorFor(errors, "students")
-        when {
-            loading -> { LoadingView(stringResource(R.string.student_loading_one)); return }
-            err != null -> { ErrorView(err, onRetry = { vm.retrySync() }); return }
-            else -> {
-                EmptyView(
+        Column(Modifier.fillMaxSize()) {
+            TopAppBar(
+                title = { Text(formTitle) },
+                actions = {
+                    IconButton(onClick = done, modifier = Modifier.testTag("cancel_student_button")) {
+                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.common_cancel))
+                    }
+                }
+            )
+            when {
+                loading -> LoadingView(stringResource(R.string.student_loading_one))
+                err != null -> ErrorView(err, onRetry = { vm.retrySync() })
+                else -> EmptyView(
                     icon = Icons.Outlined.PersonOff,
                     title = stringResource(R.string.student_not_found_title),
                     subtitle = stringResource(R.string.student_not_found_sub),
                     actionLabel = stringResource(R.string.student_back_to_list),
                     onAction = done
                 )
-                return
+            }
+        }
+        return
+    }
+
+    val initialName = remember(id) { ex?.name ?: "" }
+    val initialDob = remember(id) { ex?.dob ?: "" }
+    val initialJoin = remember(id) { ex?.joinDate ?: today() }
+    val initialEnd = remember(id) { ex?.endDate ?: "" }
+    val initialFee = remember(id) { ex?.monthlyFee?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() } ?: "" }
+    val initialGuardian = remember(id) { ex?.guardianName ?: "" }
+    val initialPhone = remember(id) { ex?.phone ?: "" }
+    val initialGrade = remember(id) { ex?.grade ?: "" }
+    val initialSubjects = remember(id) { ex?.subjects ?: "" }
+    val initialBatch = remember(id) { ex?.batchTime ?: "" }
+    val initialNotes = remember(id) { ex?.notes ?: "" }
+
+    var name by remember(id) { mutableStateOf(initialName) }
+    var dob by remember(id) { mutableStateOf(initialDob) }
+    var join by remember(id) { mutableStateOf(initialJoin) }
+    var end by remember(id) { mutableStateOf(initialEnd) }
+    var fee by remember(id) { mutableStateOf(initialFee) }
+    var guardian by remember(id) { mutableStateOf(initialGuardian) }
+    var phone by remember(id) { mutableStateOf(initialPhone) }
+    var grade by remember(id) { mutableStateOf(initialGrade) }
+    var subjects by remember(id) { mutableStateOf(initialSubjects) }
+    var batch by remember(id) { mutableStateOf(initialBatch) }
+    var notes by remember(id) { mutableStateOf(initialNotes) }
+    var err by remember { mutableStateOf<String?>(null) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var confirmDiscard by remember { mutableStateOf(false) }
+    var menuExpanded by remember { mutableStateOf(false) }
+    var pendingFeeChange by remember { mutableStateOf<Double?>(null) }
+    val fw = Modifier.fillMaxWidth()
+
+    val hasChanges = name != initialName ||
+        dob != initialDob ||
+        join != initialJoin ||
+        end != initialEnd ||
+        fee != initialFee ||
+        guardian != initialGuardian ||
+        phone != initialPhone ||
+        grade != initialGrade ||
+        subjects != initialSubjects ||
+        batch != initialBatch ||
+        notes != initialNotes
+
+    val onCancel: () -> Unit = {
+        if (hasChanges) confirmDiscard = true else done()
+    }
+
+    val onSave: () -> Unit = {
+        val f = fee.toDoubleOrNull()
+        when {
+            name.isBlank() -> err = ctx.getString(R.string.student_err_name)
+            f == null || f < 0.0 -> err = ctx.getString(R.string.student_err_fee)
+            end.isNotBlank() && end < join -> err = ctx.getString(R.string.student_err_end_date)
+            ex != null && kotlin.math.abs(f - ex.monthlyFee) > 0.001 -> {
+                err = null
+                pendingFeeChange = f
+            }
+            else -> {
+                vm.saveStudent(
+                    Student(
+                        id = ex?.id ?: "",
+                        name = name.trim(),
+                        dob = dob,
+                        joinDate = join,
+                        endDate = end.ifBlank { null },
+                        monthlyFee = f,
+                        feeHistory = ex?.feeHistory ?: emptyList(),
+                        guardianName = guardian.trim(),
+                        phone = phone.trim(),
+                        grade = grade.trim(),
+                        subjects = subjects.trim(),
+                        notes = notes.trim(),
+                        parentCode = ex?.parentCode ?: "",
+                        batchTime = batch
+                    )
+                )
+                done()
             }
         }
     }
 
-    var name by remember(id) { mutableStateOf(ex?.name ?: "") }
-    var dob by remember(id) { mutableStateOf(ex?.dob ?: "") }
-    var join by remember(id) { mutableStateOf(ex?.joinDate ?: today()) }
-    var end by remember(id) { mutableStateOf(ex?.endDate ?: "") }
-    var fee by remember(id) { mutableStateOf(ex?.monthlyFee?.let { if (it % 1.0 == 0.0) it.toLong().toString() else it.toString() } ?: "") }
-    var guardian by remember(id) { mutableStateOf(ex?.guardianName ?: "") }
-    var phone by remember(id) { mutableStateOf(ex?.phone ?: "") }
-    var grade by remember(id) { mutableStateOf(ex?.grade ?: "") }
-    var subjects by remember(id) { mutableStateOf(ex?.subjects ?: "") }
-    var batch by remember(id) { mutableStateOf(ex?.batchTime ?: "") }
-    var notes by remember(id) { mutableStateOf(ex?.notes ?: "") }
-    var err by remember { mutableStateOf<String?>(null) }
-    var confirmDelete by remember { mutableStateOf(false) }
-    var pendingFeeChange by remember { mutableStateOf<Double?>(null) }
-    val fw = Modifier.fillMaxWidth()
+    BackHandler(enabled = !confirmDelete && !confirmDiscard && pendingFeeChange == null) {
+        onCancel()
+    }
 
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        FormSection(stringResource(R.string.student_section_basic)) {
-            OutlinedTextField(name, { name = it }, label = { Text(stringResource(R.string.student_name)) }, modifier = fw, singleLine = true)
-            OutlinedTextField(grade, { grade = it }, label = { Text(stringResource(R.string.student_grade)) }, modifier = fw, singleLine = true)
-            OutlinedTextField(subjects, { subjects = it }, label = { Text(stringResource(R.string.student_subjects)) }, modifier = fw, singleLine = true)
-            DateField(stringResource(R.string.student_dob_opt), dob, { dob = it }, allowClear = true)
-        }
-        FormSection(stringResource(R.string.student_section_batch)) {
-            TimeField(stringResource(R.string.student_batch_time_opt), batch, { batch = it })
-            Text(stringResource(R.string.student_batch_hint), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            DateField(stringResource(R.string.student_joining_date), join, { join = it })
-            DateField(stringResource(R.string.student_ending_date), end, { end = it }, allowClear = true)
-        }
-        FormSection(stringResource(R.string.student_section_fees)) {
-            OutlinedTextField(
-                fee, { fee = it }, label = { Text(stringResource(R.string.student_fee_per_month)) }, modifier = fw, singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-            )
-            if (ex != null && ex.feeHistory.isNotEmpty()) {
-                Text(
-                    "${stringResource(R.string.student_fee_history_label)}: ${formatFeeHistorySummary(ex.feeHistory)}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(Modifier.fillMaxSize()) {
+        TopAppBar(
+            title = { Text(formTitle) },
+            actions = {
+                IconButton(
+                    onClick = onSave,
+                    modifier = Modifier.testTag("save_student_button")
+                ) {
+                    Icon(
+                        Icons.Default.Check,
+                        contentDescription = stringResource(R.string.common_save)
+                    )
+                }
+                IconButton(
+                    onClick = onCancel,
+                    modifier = Modifier.testTag("cancel_student_button")
+                ) {
+                    Icon(
+                        Icons.Default.Close,
+                        contentDescription = stringResource(R.string.common_cancel)
+                    )
+                }
+                if (ex != null) {
+                    Box {
+                        IconButton(
+                            onClick = { menuExpanded = true },
+                            modifier = Modifier.testTag("student_more_menu")
+                        ) {
+                            Icon(
+                                Icons.Default.MoreVert,
+                                contentDescription = stringResource(R.string.student_more_options)
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = menuExpanded,
+                            onDismissRequest = { menuExpanded = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        stringResource(R.string.student_delete),
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                },
+                                onClick = {
+                                    menuExpanded = false
+                                    confirmDelete = true
+                                },
+                                modifier = Modifier.testTag("student_delete_menu_item")
+                            )
+                        }
+                    }
+                }
+            }
+        )
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            err?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            FormSection(stringResource(R.string.student_section_basic)) {
+                OutlinedTextField(name, { name = it }, label = { Text(stringResource(R.string.student_name)) }, modifier = fw, singleLine = true)
+                OutlinedTextField(grade, { grade = it }, label = { Text(stringResource(R.string.student_grade)) }, modifier = fw, singleLine = true)
+                OutlinedTextField(subjects, { subjects = it }, label = { Text(stringResource(R.string.student_subjects)) }, modifier = fw, singleLine = true)
+                DateField(stringResource(R.string.student_dob_opt), dob, { dob = it }, allowClear = true)
+            }
+            FormSection(stringResource(R.string.student_section_batch)) {
+                TimeField(stringResource(R.string.student_batch_time_opt), batch, { batch = it })
+                Text(stringResource(R.string.student_batch_hint), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                DateField(stringResource(R.string.student_joining_date), join, { join = it })
+                DateField(stringResource(R.string.student_ending_date), end, { end = it }, allowClear = true)
+            }
+            FormSection(stringResource(R.string.student_section_fees)) {
+                OutlinedTextField(
+                    fee, { fee = it }, label = { Text(stringResource(R.string.student_fee_per_month)) }, modifier = fw, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                )
+                if (ex != null && ex.feeHistory.isNotEmpty()) {
+                    Text(
+                        "${stringResource(R.string.student_fee_history_label)}: ${formatFeeHistorySummary(ex.feeHistory)}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            FormSection(stringResource(R.string.student_section_guardian)) {
+                OutlinedTextField(guardian, { guardian = it }, label = { Text(stringResource(R.string.student_guardian_name)) }, modifier = fw, singleLine = true)
+                OutlinedTextField(
+                    phone, { phone = it }, label = { Text(stringResource(R.string.student_phone)) }, modifier = fw, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone)
                 )
             }
-        }
-        FormSection(stringResource(R.string.student_section_guardian)) {
-            OutlinedTextField(guardian, { guardian = it }, label = { Text(stringResource(R.string.student_guardian_name)) }, modifier = fw, singleLine = true)
-            OutlinedTextField(
-                phone, { phone = it }, label = { Text(stringResource(R.string.student_phone)) }, modifier = fw, singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone)
-            )
-        }
-        FormSection(stringResource(R.string.student_section_notes)) {
-            OutlinedTextField(notes, { notes = it }, label = { Text(stringResource(R.string.student_notes)) }, modifier = fw, minLines = 2)
-        }
-        if (ex != null) {
-            FormSection(stringResource(R.string.student_section_code)) {
-                if (ex.parentCode.isBlank()) {
-                    Text(stringResource(R.string.student_no_code_yet))
-                    OutlinedButton(onClick = { vm.newParentCode(ex) }, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) {
-                        Text(stringResource(R.string.student_generate_code))
-                    }
-                } else {
-                    Text(codeLabel(ex.parentCode), style = MaterialTheme.typography.headlineSmall)
-                    Text(stringResource(R.string.student_code_hint), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = {
-                                val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(
-                                    Intent.EXTRA_TEXT,
-                                    ctx.getString(R.string.student_share_code_text, ex.name, codeLabel(ex.parentCode))
-                                )
-                                ctx.startActivity(Intent.createChooser(i, ctx.getString(R.string.student_share_code_chooser)))
-                            },
-                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                        ) { Text(stringResource(R.string.student_share_code)) }
+            FormSection(stringResource(R.string.student_section_notes)) {
+                OutlinedTextField(notes, { notes = it }, label = { Text(stringResource(R.string.student_notes)) }, modifier = fw, minLines = 2)
+            }
+            if (ex != null) {
+                FormSection(stringResource(R.string.student_section_code)) {
+                    if (ex.parentCode.isBlank()) {
+                        Text(stringResource(R.string.student_no_code_yet))
                         OutlinedButton(onClick = { vm.newParentCode(ex) }, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) {
-                            Text(stringResource(R.string.student_new_code))
+                            Text(stringResource(R.string.student_generate_code))
+                        }
+                    } else {
+                        Text(codeLabel(ex.parentCode), style = MaterialTheme.typography.headlineSmall)
+                        Text(stringResource(R.string.student_code_hint), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(
+                                        Intent.EXTRA_TEXT,
+                                        ctx.getString(R.string.student_share_code_text, ex.name, codeLabel(ex.parentCode))
+                                    )
+                                    ctx.startActivity(Intent.createChooser(i, ctx.getString(R.string.student_share_code_chooser)))
+                                },
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                            ) { Text(stringResource(R.string.student_share_code)) }
+                            OutlinedButton(onClick = { vm.newParentCode(ex) }, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) {
+                                Text(stringResource(R.string.student_new_code))
+                            }
                         }
                     }
                 }
             }
         }
-        err?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        Button(
-            modifier = fw.defaultMinSize(minHeight = 48.dp).testTag("save_student_button"),
-            onClick = {
-                val f = fee.toDoubleOrNull()
-                when {
-                    name.isBlank() -> err = ctx.getString(R.string.student_err_name)
-                    f == null || f < 0.0 -> err = ctx.getString(R.string.student_err_fee)
-                    end.isNotBlank() && end < join -> err = ctx.getString(R.string.student_err_end_date)
-                    ex != null && kotlin.math.abs(f - ex.monthlyFee) > 0.001 -> {
-                        err = null
-                        pendingFeeChange = f
-                    }
-                    else -> {
-                        vm.saveStudent(
-                            Student(
-                                id = ex?.id ?: "",
-                                name = name.trim(),
-                                dob = dob,
-                                joinDate = join,
-                                endDate = end.ifBlank { null },
-                                monthlyFee = f,
-                                feeHistory = ex?.feeHistory ?: emptyList(),
-                                guardianName = guardian.trim(),
-                                phone = phone.trim(),
-                                grade = grade.trim(),
-                                subjects = subjects.trim(),
-                                notes = notes.trim(),
-                                parentCode = ex?.parentCode ?: "",
-                                batchTime = batch
-                            )
-                        )
-                        done()
-                    }
-                }
+    }
+    if (confirmDiscard) {
+        AlertDialog(
+            onDismissRequest = { confirmDiscard = false },
+            title = { Text(stringResource(R.string.student_discard_title)) },
+            text = { Text(stringResource(R.string.student_discard_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = { confirmDiscard = false; done() },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("confirm_discard_button")
+                ) { Text(stringResource(R.string.student_discard_confirm)) }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { confirmDiscard = false },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) { Text(stringResource(R.string.student_keep_editing)) }
             }
-        ) { Text(stringResource(R.string.common_save)) }
-        if (ex != null) {
-            OutlinedButton(modifier = fw.defaultMinSize(minHeight = 48.dp), onClick = { confirmDelete = true }) {
-                Text(stringResource(R.string.student_delete))
-            }
-        }
+        )
     }
     if (confirmDelete && ex != null) {
         AlertDialog(

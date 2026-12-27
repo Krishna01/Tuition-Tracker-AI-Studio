@@ -587,4 +587,57 @@
 
     <string name="export_holidays_csv">Holidays (CSV)</string>
     <string name="export_progress_csv">Progress &amp; test scores (CSV)</string>
+
+    <!-- Student form top bar & discard confirmation -->
+    <string name="student_more_options">More options</string>
+    <string name="student_discard_title">Discard changes?</string>
+    <string name="student_discard_body">Your unsaved changes will be lost.</string>
+    <string name="student_discard_confirm">Discard</string>
+    <string name="student_keep_editing">Keep editing</string>
+
+    <!-- Dashboard fee breakdowns -->
+    <string name="dash_received_in_month">Received in %1$s</string>
+    <string name="dash_received_all_time">All-time: %1$s</string>
+    <string name="dash_total_pending_today">Total pending till today</string>
+    <string name="dash_total_pending">Total pending</string>
+    <string name="dash_earlier_months">Earlier months</string>
+    <string name="dash_this_month">This month</string>
+    <string name="dash_paid_this_month">Paid this month</string>
+    <string name="dash_earlier_months_amount">Earlier months: %1$s</string>
+    <string name="dash_this_month_amount">This month: %1$s</string>
+    <string name="dash_oldest_first_note">Payments clear the oldest dues first. Unpaid dues carry forward.</string>
+
+    <!-- Email/password auth, verification, password reset & re-auth -->
+    <string name="auth_or">OR</string>
+    <string name="auth_tab_sign_in">Sign in</string>
+    <string name="auth_tab_register">Register</string>
+    <string name="auth_email_label">Email</string>
+    <string name="auth_password_label">Password</string>
+    <string name="auth_confirm_password_label">Confirm password</string>
+    <string name="auth_show_password">Show password</string>
+    <string name="auth_hide_password">Hide password</string>
+    <string name="auth_sign_in_email">Sign in with email</string>
+    <string name="auth_register_email">Create account</string>
+    <string name="auth_forgot_password">Forgot password?</string>
+    <string name="auth_reset_title">Reset password</string>
+    <string name="auth_reset_body">Enter your registered email address. We will send you a link to reset your password.</string>
+    <string name="auth_reset_send">Send link</string>
+    <string name="auth_reset_sent">Password reset email sent. Check your inbox.</string>
+    <string name="auth_err_invalid_email">Enter a valid email address</string>
+    <string name="auth_err_empty_password">Enter your password</string>
+    <string name="auth_err_weak_password">Password must be at least 6 characters</string>
+    <string name="auth_err_password_mismatch">Passwords do not match</string>
+    <string name="auth_err_wrong_credentials">Incorrect email or password</string>
+    <string name="auth_err_email_in_use">An account with this email already exists</string>
+    <string name="auth_err_too_many_requests">Too many attempts. Please wait and try again.</string>
+    <string name="auth_err_network">No internet connection. Please try again.</string>
+    <string name="auth_err_wrong_password">Incorrect password. Please try again.</string>
+    <string name="auth_verify_title">Verify your email</string>
+    <string name="auth_verify_body">We sent a verification link to %1$s. Please open the link in your email before continuing.</string>
+    <string name="auth_verify_hint">Check your spam or junk folder if you do not see the email.</string>
+    <string name="auth_verify_check">I\'ve verified my email</string>
+    <string name="auth_verify_resend">Resend verification email</string>
+    <string name="auth_verify_resent">Verification email sent again.</string>
+    <string name="auth_verify_not_yet">Your email is not verified yet. Please click the link sent to your inbox first.</string>
+    <string name="account_delete_reauth_password_note">Enter your password to confirm account deletion.</string>
 </resources>

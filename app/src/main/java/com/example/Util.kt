@@ -249,6 +249,46 @@ fun feeStat(s: Student, pays: List<Payment>, asOf: YearMonthKey = YearMonthKey.n
     return FeeStat(months.size, expected, pays.filter { it.studentId == s.id }.sumOf { it.amount })
 }
 
+/** Per-student or aggregated fee breakdown where payments always clear the oldest dues first. */
+data class FeeBreakdown(
+    val earlierDue: Double,
+    val thisMonthDue: Double,
+    val paidThisMonth: Double
+) {
+    val totalPending: Double get() = earlierDue + thisMonthDue
+}
+
+fun feeBreakdown(s: Student, pays: List<Payment>, asOf: YearMonthKey = YearMonthKey.now()): FeeBreakdown {
+    val months = activeMonthKeys(s.joinDate, s.endDate, asOf)
+    val expectedEarlier = months.filter { it.isBefore(asOf) }.sumOf { feeForMonth(s, it) }
+    val expectedThisMonth = if (asOf in months) feeForMonth(s, asOf) else 0.0
+    val studentPays = pays.filter { it.studentId == s.id }
+    val totalPaid = studentPays.sumOf { it.amount }
+    val earlierDue = (expectedEarlier - totalPaid).coerceAtLeast(0.0)
+    val remainingAfterEarlier = (totalPaid - expectedEarlier).coerceAtLeast(0.0)
+    val thisMonthDue = (expectedThisMonth - remainingAfterEarlier).coerceAtLeast(0.0)
+    val prefix = "${asOf}-"
+    val paidThisMonth = studentPays.filter { it.date.startsWith(prefix) }.sumOf { it.amount }
+    return FeeBreakdown(
+        earlierDue = earlierDue,
+        thisMonthDue = thisMonthDue,
+        paidThisMonth = paidThisMonth
+    )
+}
+
+fun feeBreakdownAll(students: List<Student>, pays: List<Payment>, asOf: YearMonthKey = YearMonthKey.now()): FeeBreakdown {
+    var earlier = 0.0
+    var current = 0.0
+    var paidMonth = 0.0
+    students.forEach { s ->
+        val b = feeBreakdown(s, pays, asOf)
+        earlier += b.earlierDue
+        current += b.thisMonthDue
+        paidMonth += b.paidThisMonth
+    }
+    return FeeBreakdown(earlierDue = earlier, thisMonthDue = current, paidThisMonth = paidMonth)
+}
+
 fun holidayDateSet(holidays: List<Holiday>): Set<String> =
     holidays.mapTo(mutableSetOf()) { it.date }
 

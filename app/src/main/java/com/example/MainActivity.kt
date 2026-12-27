@@ -91,6 +91,7 @@ class MainActivity : ComponentActivity() {
                     val u = vm.user
                     when {
                         !vm.ready -> LoadingView(stringResource(R.string.common_loading_account))
+                        vm.emailNeedsVerification -> VerifyEmailScreen(vm)
                         profileErr != null && u == null -> ErrorView(
                             message = profileErr ?: stringResource(R.string.common_could_not_load_profile),
                             onRetry = { vm.onSignedInWithGoogle() },
@@ -169,8 +170,8 @@ fun MainShell(vm: AppVM, user: User) {
     val currentLang = remember(appCtx) { LocaleHelper.currentLanguage(appCtx) }
 
     BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
-    BackHandler(!drawer.isOpen && screen != "dashboard") {
-        screen = if (screen == "studentForm") "students" else "dashboard"
+    BackHandler(!drawer.isOpen && screen != "dashboard" && screen != "studentForm") {
+        screen = "dashboard"
     }
 
     ModalNavigationDrawer(
@@ -258,16 +259,18 @@ fun MainShell(vm: AppVM, user: User) {
         }
     ) {
         Scaffold(
-            bottomBar = { if (!imeVisible) BottomTabs(screen, user, vm) { screen = it } },
+            bottomBar = { if (!imeVisible && screen != "studentForm") BottomTabs(screen, user, vm) { screen = it } },
             topBar = {
-                TopAppBar(
-                    title = { Text(title) },
-                    navigationIcon = {
-                        IconButton(onClick = { scope.launch { drawer.open() } }) {
-                            Icon(Icons.Default.Menu, contentDescription = stringResource(R.string.nav_open_menu))
+                if (screen != "studentForm") {
+                    TopAppBar(
+                        title = { Text(title) },
+                        navigationIcon = {
+                            IconButton(onClick = { scope.launch { drawer.open() } }) {
+                                Icon(Icons.Default.Menu, contentDescription = stringResource(R.string.nav_open_menu))
+                            }
                         }
-                    }
-                )
+                    )
+                }
             }
         ) { pad ->
             Box(Modifier.padding(pad).fillMaxSize()) {

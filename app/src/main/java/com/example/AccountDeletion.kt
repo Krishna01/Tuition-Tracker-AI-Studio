@@ -9,11 +9,18 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -26,6 +33,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -35,7 +45,10 @@ fun DeleteAccountDialog(
     onDismiss: () -> Unit
 ) {
     val ctx = LocalContext.current
+    val needsPassword = remember(vm) { vm.usesPasswordAuth() }
     var eraseAll by remember { mutableStateOf(false) }
+    var password by remember { mutableStateOf("") }
+    var showPassword by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var errMsg by remember { mutableStateOf<String?>(null) }
 
@@ -72,10 +85,37 @@ fun DeleteAccountDialog(
                     }
                 }
                 Text(
-                    stringResource(R.string.account_delete_reauth_note),
+                    stringResource(
+                        if (needsPassword) R.string.account_delete_reauth_password_note
+                        else R.string.account_delete_reauth_note
+                    ),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (needsPassword) {
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it; errMsg = null },
+                        label = { Text(stringResource(R.string.auth_password_label)) },
+                        singleLine = true,
+                        enabled = !busy,
+                        visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        trailingIcon = {
+                            IconButton(onClick = { showPassword = !showPassword }) {
+                                Icon(
+                                    imageVector = if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                    contentDescription = stringResource(
+                                        if (showPassword) R.string.auth_hide_password else R.string.auth_show_password
+                                    )
+                                )
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("delete_account_password_input")
+                    )
+                }
                 errMsg?.let {
                     Text(
                         it,
@@ -95,11 +135,16 @@ fun DeleteAccountDialog(
                     .defaultMinSize(minHeight = 48.dp)
                     .testTag("confirm_delete_account_button"),
                 onClick = {
+                    if (needsPassword && password.isEmpty()) {
+                        errMsg = ctx.getString(R.string.auth_err_empty_password)
+                        return@TextButton
+                    }
                     errMsg = null
                     busy = true
                     vm.deleteAccount(
                         uiContext = ctx,
-                        eraseAllTeacherData = isTeacher && eraseAll
+                        eraseAllTeacherData = isTeacher && eraseAll,
+                        password = if (needsPassword) password else null
                     ) { error, cancelled ->
                         busy = false
                         when {
