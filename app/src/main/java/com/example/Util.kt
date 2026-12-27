@@ -10,6 +10,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.PictureAsPdf
+import androidx.compose.material.icons.outlined.Slideshow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -19,10 +25,17 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.net.toUri
 import com.google.firebase.Timestamp
 import java.text.DateFormatSymbols
 import java.text.SimpleDateFormat
@@ -171,14 +184,14 @@ fun isActive(s: Student, on: String = today()): Boolean =
 
 fun sendReminder(ctx: Context, s: Student, due: Double) {
     try {
-        val i = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${s.phone}"))
+        val i = Intent(Intent.ACTION_SENDTO, "smsto:${s.phone}".toUri())
             .putExtra(
                 "sms_body",
-                "Dear ${s.guardianName}, tuition fee of ${inr(due)} is pending for ${s.name}. Kindly pay at the earliest. Thank you."
+                ctx.getString(R.string.sms_fee_reminder, s.guardianName, inr(due), s.name)
             )
         ctx.startActivity(i)
     } catch (_: Exception) {
-        Toast.makeText(ctx, "No SMS app found", Toast.LENGTH_SHORT).show()
+        Toast.makeText(ctx, ctx.getString(R.string.err_no_sms_app), Toast.LENGTH_SHORT).show()
     }
 }
 
@@ -195,11 +208,15 @@ fun StatCard(title: String, value: String, modifier: Modifier = Modifier) {
 @Composable
 fun StudentPicker(students: List<Student>, selected: String?, allowAll: Boolean, onSelect: (String?) -> Unit) {
     var isOpen by remember { mutableStateOf(false) }
-    val label = students.find { it.id == selected }?.name ?: if (allowAll) "All students" else "Select student"
+    val allLabel = stringResource(R.string.common_all_students)
+    val selectLabel = stringResource(R.string.common_select_student)
+    val label = students.find { it.id == selected }?.name ?: if (allowAll) allLabel else selectLabel
     Box {
-        OutlinedButton(onClick = { isOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Student: $label") }
+        OutlinedButton(onClick = { isOpen = true }, modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)) {
+            Text(stringResource(R.string.common_student_label, label))
+        }
         DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) {
-            if (allowAll) DropdownMenuItem(text = { Text("All students") }, onClick = { onSelect(null); isOpen = false })
+            if (allowAll) DropdownMenuItem(text = { Text(allLabel) }, onClick = { onSelect(null); isOpen = false })
             students.forEach { s ->
                 DropdownMenuItem(text = { Text(s.name) }, onClick = { onSelect(s.id); isOpen = false })
             }
@@ -211,8 +228,9 @@ fun StudentPicker(students: List<Student>, selected: String?, allowAll: Boolean,
 @Composable
 fun DateField(label: String, value: String, onChange: (String) -> Unit, allowClear: Boolean = false, enabled: Boolean = true) {
     var isOpen by remember { mutableStateOf(false) }
-    OutlinedButton(onClick = { isOpen = true }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
-        Text("$label: ${value.ifBlank { "Not set" }}")
+    val shown = value.ifBlank { stringResource(R.string.common_not_set) }
+    OutlinedButton(onClick = { isOpen = true }, enabled = enabled, modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)) {
+        Text(stringResource(R.string.common_field_with_value, label, shown))
     }
     if (isOpen) {
         val initial = remember(value) { isoToUtcMillis(value) }
@@ -223,12 +241,12 @@ fun DateField(label: String, value: String, onChange: (String) -> Unit, allowCle
                 TextButton(onClick = {
                     st.selectedDateMillis?.let { onChange(utcMillisToIso(it)) }
                     isOpen = false
-                }) { Text("OK") }
+                }) { Text(stringResource(R.string.common_ok)) }
             },
             dismissButton = {
                 Row {
-                    if (allowClear) TextButton(onClick = { onChange(""); isOpen = false }) { Text("Clear") }
-                    TextButton(onClick = { isOpen = false }) { Text("Cancel") }
+                    if (allowClear) TextButton(onClick = { onChange(""); isOpen = false }) { Text(stringResource(R.string.common_clear)) }
+                    TextButton(onClick = { isOpen = false }) { Text(stringResource(R.string.common_cancel)) }
                 }
             }
         ) { DatePicker(state = st) }
@@ -257,35 +275,70 @@ fun TrendChart(payments: List<Payment>) {
     val max = (data.maxOrNull() ?: 0.0).coerceAtLeast(1.0)
     val color = MaterialTheme.colorScheme.primary
     val grid = MaterialTheme.colorScheme.outlineVariant
+    val chartDesc = when {
+        payments.isEmpty() -> stringResource(R.string.trend_desc_empty)
+        cumulative -> stringResource(R.string.trend_desc_cumulative, inr(max))
+        else -> stringResource(R.string.trend_desc_monthly, inr(max))
+    }
     Column {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = !cumulative, onClick = { cumulative = false }, label = { Text("Monthly") })
-            FilterChip(selected = cumulative, onClick = { cumulative = true }, label = { Text("Cumulative") })
+            FilterChip(
+                selected = !cumulative,
+                onClick = { cumulative = false },
+                label = { Text(stringResource(R.string.trend_monthly)) },
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+            )
+            FilterChip(
+                selected = cumulative,
+                onClick = { cumulative = true },
+                label = { Text(stringResource(R.string.trend_cumulative)) },
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+            )
         }
-        Canvas(Modifier.fillMaxWidth().height(180.dp).padding(horizontal = 10.dp, vertical = 8.dp)) {
-            val w = size.width
-            val h = size.height
-            drawLine(color = grid, start = Offset(0f, h), end = Offset(w, h), strokeWidth = 2f)
-            drawLine(color = grid, start = Offset(0f, h / 2), end = Offset(w, h / 2), strokeWidth = 1f)
-            drawLine(color = grid, start = Offset(0f, 0f), end = Offset(w, 0f), strokeWidth = 1f)
-            val step = w / (data.size - 1)
-            val pts = data.mapIndexed { i, v -> Offset(i * step, h - (v / max).toFloat() * h) }
-            val path = Path()
-            pts.forEachIndexed { i, p -> if (i == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y) }
-            drawPath(path = path, color = color, style = Stroke(width = 5f))
-            pts.forEach { drawCircle(color = color, radius = 8f, center = it) }
-        }
-        Row(Modifier.fillMaxWidth()) {
-            months.forEach {
-                Text(
-                    it.narrowLetter(),
-                    Modifier.weight(1f),
-                    textAlign = TextAlign.Center,
-                    fontSize = 11.sp
-                )
+        if (payments.isEmpty()) {
+            Text(
+                stringResource(R.string.trend_no_payments),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(vertical = 16.dp)
+            )
+        } else {
+            Canvas(
+                Modifier
+                    .fillMaxWidth()
+                    .height(180.dp)
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                    .semantics { contentDescription = chartDesc }
+            ) {
+                val w = size.width
+                val h = size.height
+                drawLine(color = grid, start = Offset(0f, h), end = Offset(w, h), strokeWidth = 2f)
+                drawLine(color = grid, start = Offset(0f, h / 2), end = Offset(w, h / 2), strokeWidth = 1f)
+                drawLine(color = grid, start = Offset(0f, 0f), end = Offset(w, 0f), strokeWidth = 1f)
+                val step = w / (data.size - 1)
+                val pts = data.mapIndexed { i, v -> Offset(i * step, h - (v / max).toFloat() * h) }
+                val path = Path()
+                pts.forEachIndexed { i, p -> if (i == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y) }
+                drawPath(path = path, color = color, style = Stroke(width = 5f))
+                pts.forEach { drawCircle(color = color, radius = 8f, center = it) }
             }
+            Row(Modifier.fillMaxWidth()) {
+                months.forEach {
+                    Text(
+                        it.narrowLetter(),
+                        Modifier.weight(1f),
+                        textAlign = TextAlign.Center,
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Text(
+                stringResource(R.string.trend_highest_point, inr(max)),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
-        Text("Highest point: ${inr(max)} • last 12 months", style = MaterialTheme.typography.labelSmall)
     }
 }
 
@@ -301,9 +354,9 @@ fun payUpi(ctx: Context, pkg: String?, upi: UpiSettings, amount: Double, note: S
     val i = Intent(Intent.ACTION_VIEW, uri)
     try {
         if (pkg != null) { i.setPackage(pkg); ctx.startActivity(i) }
-        else ctx.startActivity(Intent.createChooser(i, "Pay with"))
+        else ctx.startActivity(Intent.createChooser(i, ctx.getString(R.string.fees_pay_with_chooser)))
     } catch (_: Exception) {
-        Toast.makeText(ctx, "That app is not installed on this phone", Toast.LENGTH_SHORT).show()
+        Toast.makeText(ctx, ctx.getString(R.string.err_app_not_installed), Toast.LENGTH_SHORT).show()
     }
 }
 
@@ -312,56 +365,58 @@ fun codeLabel(c: String): String = c.chunked(4).joinToString("-")
 data class FileInfo(val name: String, val mime: String, val size: Long)
 
 fun fileInfo(ctx: Context, uri: Uri): FileInfo {
-    var name = "file"
+    val defaultName = ctx.getString(R.string.file_default_name)
+    var name = defaultName
     var size = -1L
     ctx.contentResolver.query(uri, null, null, null, null)?.use { c ->
         if (c.moveToFirst()) {
             val i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-            if (i >= 0) name = c.getString(i) ?: "file"
+            if (i >= 0) name = c.getString(i) ?: defaultName
             val s = c.getColumnIndex(OpenableColumns.SIZE)
             if (s >= 0 && !c.isNull(s)) size = c.getLong(s)
         }
     }
-    return FileInfo(name, ctx.contentResolver.getType(uri) ?: "unknown type", size)
+    return FileInfo(name, ctx.contentResolver.getType(uri) ?: ctx.getString(R.string.file_unknown_type), size)
 }
 
-fun humanSize(b: Long): String = when {
-    b < 0 -> "unknown size"
+fun humanSize(ctx: Context, b: Long): String = when {
+    b < 0 -> ctx.getString(R.string.file_unknown_size)
     b < 1024 -> "$b B"
     b < 1024 * 1024 -> "${b / 1024} KB"
     else -> String.format(Locale.US, "%.1f MB", b / 1048576.0)
 }
 
-fun typeLabel(mime: String, name: String): String = when {
-    mime.startsWith("image/") -> "Photo"
-    mime == "application/pdf" -> "PDF"
-    mime.contains("word") -> "Word document"
-    mime.contains("presentation") || mime.contains("powerpoint") -> "Presentation"
-    mime.startsWith("text/") -> "Text file"
-    else -> name.substringAfterLast('.', "File").uppercase(Locale.getDefault())
+fun typeLabel(ctx: Context, mime: String, name: String): String = when {
+    mime.startsWith("image/") -> ctx.getString(R.string.file_type_photo)
+    mime == "application/pdf" -> ctx.getString(R.string.file_type_pdf)
+    mime.contains("word") -> ctx.getString(R.string.file_type_word)
+    mime.contains("presentation") || mime.contains("powerpoint") -> ctx.getString(R.string.file_type_presentation)
+    mime.startsWith("text/") -> ctx.getString(R.string.file_type_text)
+    else -> name.substringAfterLast('.', ctx.getString(R.string.file_type_generic)).uppercase(Locale.getDefault())
 }
 
 /** Text explaining why the file cannot be uploaded, or null when it is fine. */
-fun fileProblem(info: FileInfo): String? = when {
-    info.size > 25_000_000 -> "This file is too large"
+fun fileProblem(ctx: Context, info: FileInfo): String? = when {
+    info.size > 25_000_000 -> ctx.getString(R.string.err_file_too_large)
     !info.mime.startsWith("image/") && info.size > 700_000 ->
-        "Too big: PDF and Word files must be under about 700 KB (this one is ${humanSize(info.size)})"
+        ctx.getString(R.string.err_file_too_big_detail, humanSize(ctx, info.size))
     else -> null
 }
 
 @Composable
 fun FileDetails(info: FileInfo, onRemove: () -> Unit) {
-    val problem = fileProblem(info)
+    val ctx = LocalContext.current
+    val problem = fileProblem(ctx, info)
     OutlinedCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("Selected file", style = MaterialTheme.typography.labelMedium)
+            Text(stringResource(R.string.file_selected), style = MaterialTheme.typography.labelMedium)
             Text(info.name, style = MaterialTheme.typography.titleMedium)
-            Text("${typeLabel(info.mime, info.name)} • ${humanSize(info.size)}")
+            Text("${typeLabel(ctx, info.mime, info.name)} • ${humanSize(ctx, info.size)}")
             if (info.mime.startsWith("image/")) {
-                Text("The photo will be shrunk automatically to save space.", style = MaterialTheme.typography.labelMedium)
+                Text(stringResource(R.string.file_photo_shrink_hint), style = MaterialTheme.typography.labelMedium)
             }
             problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            TextButton(onClick = onRemove) { Text("Remove") }
+            TextButton(onClick = onRemove) { Text(stringResource(R.string.common_remove)) }
         }
     }
 }
@@ -412,8 +467,10 @@ fun currentPresence(p: Presence?, batchTime: String): Presence? {
 @Composable
 fun TimeField(label: String, value: String, onChange: (String) -> Unit) {
     var isOpen by remember { mutableStateOf(false) }
-    val shown = batchLabel(value).ifBlank { "Not set" }
-    OutlinedButton(onClick = { isOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("$label: $shown") }
+    val shown = batchLabel(value).ifBlank { stringResource(R.string.common_not_set) }
+    OutlinedButton(onClick = { isOpen = true }, modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)) {
+        Text(stringResource(R.string.common_field_with_value, label, shown))
+    }
     if (isOpen) {
         val init = parseBatchTime(value) ?: (16 to 0)
         val st = rememberTimePickerState(init.first, init.second, false)
@@ -423,12 +480,12 @@ fun TimeField(label: String, value: String, onChange: (String) -> Unit) {
                 TextButton(onClick = {
                     onChange(String.format(Locale.US, "%02d:%02d", st.hour, st.minute))
                     isOpen = false
-                }) { Text("OK") }
+                }) { Text(stringResource(R.string.common_ok)) }
             },
             dismissButton = {
                 Row {
-                    if (value.isNotBlank()) TextButton(onClick = { onChange(""); isOpen = false }) { Text("Clear") }
-                    TextButton(onClick = { isOpen = false }) { Text("Cancel") }
+                    if (value.isNotBlank()) TextButton(onClick = { onChange(""); isOpen = false }) { Text(stringResource(R.string.common_clear)) }
+                    TextButton(onClick = { isOpen = false }) { Text(stringResource(R.string.common_cancel)) }
                 }
             },
             text = { TimePicker(state = st) }
@@ -457,19 +514,33 @@ fun prettyDayMonth(iso: String): String {
 @Composable
 fun Avatar(name: String, size: Dp = 44.dp) {
     val initials = name.trim().split(" ").filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
-    Box(Modifier.size(size).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
+    Box(
+        Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.primary)
+            .clearAndSetSemantics {},
+        contentAlignment = Alignment.Center
+    ) {
         Text(initials, color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.titleMedium)
     }
 }
 
 @Composable
-fun StatusChip(text: String, container: Color, content: Color) {
+fun StatusChip(text: String, container: Color, content: Color, leadingIcon: ImageVector? = null) {
     Surface(color = container, shape = RoundedCornerShape(8.dp)) {
-        Text(text, color = content, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+        Row(
+            Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            if (leadingIcon != null) {
+                Icon(leadingIcon, contentDescription = null, tint = content, modifier = Modifier.size(14.dp))
+            }
+            Text(text, color = content, style = MaterialTheme.typography.labelMedium)
+        }
     }
 }
-
-val GoldContainer = Color(0xFFFFE9B3)
 
 fun clockText(t: Timestamp): String =
     SimpleDateFormat("h:mm a", Locale.getDefault()).format(t.toDate())
@@ -515,20 +586,27 @@ fun feeMonths(s: Student, paid: Double): List<Pair<String, String>> {
 fun Announcement.visibleTo(s: Student?): Boolean =
     audience == "ALL" || (s != null && (audience == "class:${s.grade}" || audience == "batch:${s.batchTime}"))
 
-fun audienceLabel(a: String): String = when {
-    a == "ALL" -> "Everyone"
-    a.startsWith("class:") -> "Class ${a.removePrefix("class:")}"
-    a.startsWith("batch:") -> "Batch ${batchLabel(a.removePrefix("batch:"))}"
+fun audienceLabel(ctx: Context, a: String): String = when {
+    a == "ALL" -> ctx.getString(R.string.audience_everyone)
+    a.startsWith("class:") -> ctx.getString(R.string.audience_class, a.removePrefix("class:"))
+    a.startsWith("batch:") -> ctx.getString(R.string.audience_batch, batchLabel(a.removePrefix("batch:")))
     else -> a
 }
 
-fun fileIcon(mime: String, name: String): String = when {
-    mime.startsWith("image/") -> "🖼"
-    mime == "application/pdf" -> "📄"
-    mime.contains("word") -> "📝"
-    mime.contains("presentation") || mime.contains("powerpoint") -> "📊"
-    name.endsWith(".pdf", true) -> "📄"
-    else -> "📎"
+fun fileIcon(mime: String, name: String): ImageVector = when {
+    mime.startsWith("image/") -> Icons.Outlined.Image
+    mime == "application/pdf" || name.endsWith(".pdf", true) -> Icons.Outlined.PictureAsPdf
+    mime.contains("word") -> Icons.Outlined.Description
+    mime.contains("presentation") || mime.contains("powerpoint") -> Icons.Outlined.Slideshow
+    else -> Icons.Outlined.AttachFile
+}
+
+fun fileIconDescription(ctx: Context, mime: String, name: String): String = when {
+    mime.startsWith("image/") -> ctx.getString(R.string.file_desc_image)
+    mime == "application/pdf" || name.endsWith(".pdf", true) -> ctx.getString(R.string.file_desc_pdf)
+    mime.contains("word") -> ctx.getString(R.string.file_desc_doc)
+    mime.contains("presentation") || mime.contains("powerpoint") -> ctx.getString(R.string.file_desc_ppt)
+    else -> ctx.getString(R.string.file_desc_generic)
 }
 
 /** Active students whose next birthday is within the coming days (not today), soonest first. */

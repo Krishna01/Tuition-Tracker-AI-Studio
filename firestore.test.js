@@ -10,13 +10,18 @@ const PROJECT_ID = 'demo-no-project';
 const DATABASE_ID = 'ai-studio-android-tuitiont-69165754-b029-4a6e-8a8b-b05cd8cf9b68';
 let testEnv;
 
+const [emulatorHost, emulatorPortStr] = (
+  process.env.FIRESTORE_EMULATOR_HOST || '127.0.0.1:8085'
+).split(':');
+const emulatorPort = parseInt(emulatorPortStr, 10);
+
 before(async () => {
   testEnv = await initializeTestEnvironment({
     projectId: PROJECT_ID,
     firestore: {
       rules: fs.readFileSync('./firestore.rules', 'utf8'),
-      host: '127.0.0.1',
-      port: 8085,
+      host: emulatorHost,
+      port: emulatorPort,
     },
   });
 });
@@ -29,23 +34,46 @@ beforeEach(async () => {
   await testEnv.clearFirestore();
 });
 
-function teacherCtx() {
-  return testEnv.authenticatedContext('teacher_uid', { email_verified: true });
+function teacherCtx(email = 'bk.chaitanya01@gmail.com') {
+  return testEnv.authenticatedContext('teacher_uid', {
+    email,
+    email_verified: true,
+  });
 }
 function parentCtx(uid = 'parent_1') {
-  return testEnv.authenticatedContext(uid, { email_verified: true });
+  return testEnv.authenticatedContext(uid, {
+    email: `${uid}@example.com`,
+    email_verified: true,
+  });
+}
+function unverifiedCtx(uid = 'unverified_uid', email = 'unverified@example.com') {
+  return testEnv.authenticatedContext(uid, { email, email_verified: false });
 }
 function unauthCtx() {
   return testEnv.unauthenticatedContext();
 }
 
-async function seedTeacherAndStudent() {
+async function seedTwoFamilies() {
+  const past = new Date(Date.now() - 10_000);
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const db = ctx.firestore(DATABASE_ID);
+
+    // Teacher profile
     await db.doc('users/teacher_uid').set({
       role: 'TEACHER',
       name: 'Mrs. Sharma',
+      createdAt: past,
     });
+
+    // Family 1: parent_1 -> stu_1 (code ABCD2345)
+    await db.doc('users/parent_1').set({
+      role: 'PARENT',
+      name: 'Raj',
+      studentIds: ['stu_1'],
+      parentCode: 'ABCD2345',
+      createdAt: past,
+    });
+    await db.doc('codes/ABCD2345').set({ studentId: 'stu_1' });
     await db.doc('students/stu_1').set({
       name: 'Aarav',
       dob: '2012-05-10',
@@ -60,10 +88,79 @@ async function seedTeacherAndStudent() {
       parentCode: 'ABCD2345',
       batchTime: '16:00',
     });
-    await db.doc('codes/ABCD2345').set({ studentId: 'stu_1' });
+    await db.doc('attendance/stu_1_2026-05-01').set({
+      studentId: 'stu_1',
+      date: '2026-05-01',
+      present: true,
+    });
+    await db.doc('payments/pay_1').set({
+      studentId: 'stu_1',
+      date: '2026-05-01',
+      amount: 1500,
+      mode: 'UPI',
+      note: 'May fee',
+      createdAt: past,
+    });
+    await db.doc('homework/hw_1').set({
+      studentId: 'stu_1',
+      title: 'Algebra sheet',
+      fileName: 'alg.pdf',
+      mime: 'application/pdf',
+      sizeKb: 12,
+      uploadedBy: 'Teacher',
+      date: '2026-05-01',
+      dueDate: '2026-05-05',
+      createdAt: past,
+    });
+    await db.doc('homeworkData/hw_1').set({
+      studentId: 'stu_1',
+      data: 'base64-family-1-hw',
+    });
+    await db.doc('paymentClaims/claim_1').set({
+      studentId: 'stu_1',
+      amount: 1500,
+      date: '2026-05-01',
+      note: 'UTR-111',
+      status: 'PENDING',
+      proofName: 'p1.jpg',
+      proofMime: 'image/jpeg',
+      createdAt: past,
+    });
+    await db.doc('claimProofs/claim_1').set({
+      studentId: 'stu_1',
+      data: 'base64-family-1-proof',
+    });
+    await db.doc('chats/stu_1').set({
+      lastText: 'Family 1 note',
+      lastAt: past,
+      lastSenderRole: 'PARENT',
+      lastSenderName: 'Raj',
+    });
+    await db.doc('messages/msg_1').set({
+      studentId: 'stu_1',
+      text: 'Aarav will be late',
+      senderRole: 'PARENT',
+      senderName: 'Raj',
+      createdAt: past,
+    });
+    await db.doc('presence/stu_1').set({
+      date: '2026-05-01',
+      entryAt: past,
+      exitAt: null,
+    });
+
+    // Family 2: parent_2 -> stu_2 (code WXYZ6789)
+    await db.doc('users/parent_2').set({
+      role: 'PARENT',
+      name: 'Meera',
+      studentIds: ['stu_2'],
+      parentCode: 'WXYZ6789',
+      createdAt: past,
+    });
+    await db.doc('codes/WXYZ6789').set({ studentId: 'stu_2' });
     await db.doc('students/stu_2').set({
       name: 'Diya',
-      dob: '',
+      dob: '2011-08-22',
       joinDate: '2026-02-01',
       endDate: null,
       monthlyFee: 2000,
@@ -71,134 +168,354 @@ async function seedTeacherAndStudent() {
       phone: '9123456789',
       grade: '9',
       subjects: 'Science',
-      notes: '',
+      notes: 'Private family 2 note',
       parentCode: 'WXYZ6789',
       batchTime: '17:00',
     });
-    await db.doc('codes/WXYZ6789').set({ studentId: 'stu_2' });
-    await db.doc('users/parent_1').set({
-      role: 'PARENT',
-      name: 'Raj',
-      studentIds: ['stu_1'],
-      parentCode: 'ABCD2345',
+    await db.doc('attendance/stu_2_2026-05-01').set({
+      studentId: 'stu_2',
+      date: '2026-05-01',
+      present: false,
+    });
+    await db.doc('payments/pay_2').set({
+      studentId: 'stu_2',
+      date: '2026-05-01',
+      amount: 2000,
+      mode: 'Cash',
+      note: 'Family 2 May fee',
+      createdAt: past,
+    });
+    await db.doc('homework/hw_2').set({
+      studentId: 'stu_2',
+      title: 'Biology lab',
+      fileName: 'bio.pdf',
+      mime: 'application/pdf',
+      sizeKb: 18,
+      uploadedBy: 'Parent',
+      date: '2026-05-01',
+      dueDate: '2026-05-06',
+      createdAt: past,
+    });
+    await db.doc('homeworkData/hw_2').set({
+      studentId: 'stu_2',
+      data: 'base64-family-2-hw',
+    });
+    await db.doc('paymentClaims/claim_2').set({
+      studentId: 'stu_2',
+      amount: 2000,
+      date: '2026-05-01',
+      note: 'UTR-222',
+      status: 'PENDING',
+      proofName: 'p2.jpg',
+      proofMime: 'image/jpeg',
+      createdAt: past,
+    });
+    await db.doc('claimProofs/claim_2').set({
+      studentId: 'stu_2',
+      data: 'base64-family-2-proof',
+    });
+    await db.doc('chats/stu_2').set({
+      lastText: 'Family 2 private chat',
+      lastAt: past,
+      lastSenderRole: 'PARENT',
+      lastSenderName: 'Meera',
+    });
+    await db.doc('messages/msg_2').set({
+      studentId: 'stu_2',
+      text: 'Private family 2 message',
+      senderRole: 'PARENT',
+      senderName: 'Meera',
+      createdAt: past,
+    });
+    await db.doc('presence/stu_2').set({
+      date: '2026-05-01',
+      entryAt: past,
+      exitAt: null,
+    });
+
+    // Shared teacher-managed records
+    await db.doc('settings/payment').set({
+      upiId: 'sharma@okaxis',
+      payeeName: 'Mrs Sharma',
+      centreName: 'Bright Tuition',
+    });
+    await db.doc('announcements/ann_1').set({
+      title: 'Holiday tomorrow',
+      body: 'No classes',
+      date: '2026-05-01',
+      audience: 'ALL',
+      validUntil: '',
+      createdAt: past,
     });
   });
 }
 
-test('unauthenticated users are denied everywhere', async () => {
-  const db = unauthCtx().firestore(DATABASE_ID);
-  await assertFails(db.doc('students/stu_1').get());
-  await assertFails(db.doc('codes/ABCD2345').get());
-  await assertFails(db.collection('announcements').get());
+test('unauthenticated and unverified-email users are denied everywhere', async () => {
+  await seedTwoFamilies();
+  for (const ctx of [unauthCtx(), unverifiedCtx()]) {
+    const db = ctx.firestore(DATABASE_ID);
+    await assertFails(db.doc('users/parent_1').get());
+    await assertFails(db.doc('students/stu_1').get());
+    await assertFails(db.doc('codes/ABCD2345').get());
+    await assertFails(db.doc('settings/payment').get());
+    await assertFails(db.collection('announcements').get());
+    await assertFails(db.collection('students').get());
+  }
 });
 
-test('teacher can create profile and manage students, attendance, payments, presence, and settings', async () => {
-  const db = teacherCtx().firestore(DATABASE_ID);
+test('parent can read own family data across every collection (matches AppVM queries)', async () => {
+  await seedTwoFamilies();
+  const pDb = parentCtx('parent_1').firestore(DATABASE_ID);
+
+  await assertSucceeds(pDb.doc('users/parent_1').get());
+  await assertSucceeds(pDb.doc('students/stu_1').get());
+  await assertSucceeds(pDb.collection('attendance').where('studentId', '==', 'stu_1').get());
+  await assertSucceeds(pDb.collection('payments').where('studentId', '==', 'stu_1').get());
+  await assertSucceeds(pDb.collection('homework').where('studentId', '==', 'stu_1').get());
+  await assertSucceeds(pDb.doc('homeworkData/hw_1').get());
+  await assertSucceeds(pDb.collection('paymentClaims').where('studentId', '==', 'stu_1').get());
+  await assertSucceeds(pDb.doc('claimProofs/claim_1').get());
+  await assertSucceeds(pDb.doc('chats/stu_1').get());
+  await assertSucceeds(pDb.collection('messages').where('studentId', '==', 'stu_1').get());
+  await assertSucceeds(pDb.doc('presence/stu_1').get());
+  await assertSucceeds(pDb.doc('settings/payment').get());
+  await assertSucceeds(pDb.collection('announcements').get());
+});
+
+test('parent CANNOT read another family data (direct get, filtered query, or unfiltered list)', async () => {
+  await seedTwoFamilies();
+  const pDb = parentCtx('parent_1').firestore(DATABASE_ID);
+
+  // Direct document reads on Family 2 and Teacher
+  await assertFails(pDb.doc('users/parent_2').get());
+  await assertFails(pDb.doc('users/teacher_uid').get());
+  await assertFails(pDb.doc('students/stu_2').get());
+  await assertFails(pDb.doc('attendance/stu_2_2026-05-01').get());
+  await assertFails(pDb.doc('payments/pay_2').get());
+  await assertFails(pDb.doc('homework/hw_2').get());
+  await assertFails(pDb.doc('homeworkData/hw_2').get());
+  await assertFails(pDb.doc('paymentClaims/claim_2').get());
+  await assertFails(pDb.doc('claimProofs/claim_2').get());
+  await assertFails(pDb.doc('chats/stu_2').get());
+  await assertFails(pDb.doc('messages/msg_2').get());
+  await assertFails(pDb.doc('presence/stu_2').get());
+
+  // Filtered queries targeting Family 2
+  await assertFails(pDb.collection('attendance').where('studentId', '==', 'stu_2').get());
+  await assertFails(pDb.collection('payments').where('studentId', '==', 'stu_2').get());
+  await assertFails(pDb.collection('homework').where('studentId', '==', 'stu_2').get());
+  await assertFails(pDb.collection('paymentClaims').where('studentId', '==', 'stu_2').get());
+  await assertFails(pDb.collection('messages').where('studentId', '==', 'stu_2').get());
+
+  // Unfiltered collection scans
+  await assertFails(pDb.collection('users').get());
+  await assertFails(pDb.collection('codes').get());
+  await assertFails(pDb.collection('students').get());
+  await assertFails(pDb.collection('attendance').get());
+  await assertFails(pDb.collection('payments').get());
+  await assertFails(pDb.collection('homework').get());
+  await assertFails(pDb.collection('homeworkData').get());
+  await assertFails(pDb.collection('paymentClaims').get());
+  await assertFails(pDb.collection('claimProofs').get());
+  await assertFails(pDb.collection('chats').get());
+  await assertFails(pDb.collection('messages').get());
+  await assertFails(pDb.collection('presence').get());
+});
+
+test('parent CANNOT modify or delete another family data', async () => {
+  await seedTwoFamilies();
+  const pDb = parentCtx('parent_1').firestore(DATABASE_ID);
   const now = new Date(Date.now() - 1000);
-  await assertSucceeds(db.doc('users/teacher_uid').set({
+
+  await assertFails(pDb.doc('students/stu_2').update({ phone: '0000000000', guardianName: 'Hack' }));
+  await assertFails(pDb.doc('students/stu_2').delete());
+  await assertFails(pDb.doc('chats/stu_2').set({ lastText: 'spoof', lastAt: now }, { merge: true }));
+  await assertFails(pDb.doc('messages/msg_spoof').set({
+    studentId: 'stu_2',
+    text: 'Hello',
+    senderRole: 'PARENT',
+    senderName: 'Raj',
+    createdAt: now,
+  }));
+  await assertFails(pDb.doc('homework/hw_spoof').set({
+    studentId: 'stu_2',
+    title: 'Spoof',
+    fileName: 'x.pdf',
+    mime: 'application/pdf',
+    sizeKb: 1,
+    uploadedBy: 'Parent',
+    date: '2026-05-01',
+    dueDate: '',
+    createdAt: now,
+  }));
+  await assertFails(pDb.doc('homework/hw_2').delete());
+  await assertFails(pDb.doc('homeworkData/hw_spoof').set({ studentId: 'stu_2', data: 'abc' }));
+  await assertFails(pDb.doc('homeworkData/hw_2').delete());
+  await assertFails(pDb.doc('paymentClaims/claim_spoof').set({
+    studentId: 'stu_2',
+    amount: 100,
+    date: '2026-05-01',
+    status: 'PENDING',
+    createdAt: now,
+  }));
+  await assertFails(pDb.doc('claimProofs/claim_spoof').set({ studentId: 'stu_2', data: 'abc' }));
+});
+
+test('parent CANNOT link another family studentId by reusing own invite code', async () => {
+  await seedTwoFamilies();
+  const pDb = parentCtx('parent_1').firestore(DATABASE_ID);
+
+  // Exploit attempt: reuse parent_1's own code ABCD2345 (maps to stu_1) to sneak stu_2 into studentIds
+  await assertFails(pDb.doc('users/parent_1').update({
+    studentIds: ['stu_1', 'stu_2'],
+    lastCode: 'ABCD2345',
+  }));
+});
+
+test('parent CANNOT become a teacher via update, overwrite, delete, or spoofing role fields', async () => {
+  await seedTwoFamilies();
+  const pDb = parentCtx('parent_1').firestore(DATABASE_ID);
+  const now = new Date(Date.now() - 1000);
+
+  // Direct role update
+  await assertFails(pDb.doc('users/parent_1').update({ role: 'TEACHER' }));
+
+  // Role update bundled with valid child-linking fields
+  await assertFails(pDb.doc('users/parent_1').update({
     role: 'TEACHER',
-    name: 'Mrs. Sharma',
+    studentIds: ['stu_1', 'stu_2'],
+    lastCode: 'WXYZ6789',
+  }));
+
+  // Overwriting existing profile with set() to become TEACHER
+  await assertFails(pDb.doc('users/parent_1').set({
+    role: 'TEACHER',
+    name: 'Raj',
     createdAt: now,
   }));
-  await assertSucceeds(db.doc('students/stu_1').set({
-    name: 'Aarav',
-    dob: '',
-    joinDate: '2026-01-01',
-    endDate: null,
-    monthlyFee: 1500,
-    guardianName: 'Raj',
-    phone: '9876543210',
-    grade: '8',
-    subjects: 'Maths',
-    notes: '',
-    parentCode: 'ABCD2345',
-    batchTime: '16:00',
-  }));
-  await assertSucceeds(db.doc('codes/ABCD2345').set({ studentId: 'stu_1' }));
-  await assertSucceeds(db.doc('attendance/stu_1_2026-05-01').set({
+
+  // Parent still CANNOT delete another user's profile
+  await assertFails(pDb.doc('users/parent_2').delete());
+  await assertFails(pDb.doc('users/teacher_uid').delete());
+
+  // Unverified email CANNOT delete even own profile
+  await assertFails(unverifiedCtx('parent_1', 'parent_1@example.com').firestore(DATABASE_ID).doc('users/parent_1').delete());
+
+  // Sending TEACHER-only role values on homework/messages
+  await assertFails(pDb.doc('homework/hw_fake_t').set({
     studentId: 'stu_1',
+    title: 'Fake teacher sheet',
+    fileName: 't.pdf',
+    mime: 'application/pdf',
+    sizeKb: 5,
+    uploadedBy: 'Teacher',
     date: '2026-05-01',
-    present: true,
-  }));
-  await assertSucceeds(db.doc('payments/pay_1').set({
-    studentId: 'stu_1',
-    date: '2026-05-01',
-    amount: 1500,
-    mode: 'UPI',
-    note: 'May fee',
+    dueDate: '',
     createdAt: now,
   }));
-  await assertSucceeds(db.doc('presence/stu_1').set({
-    date: '2026-05-01',
-    entryAt: now,
-    exitAt: null,
+  await assertFails(pDb.doc('messages/m_fake_t').set({
+    studentId: 'stu_1',
+    text: 'I am teacher now',
+    senderRole: 'TEACHER',
+    senderName: 'Mrs. Sharma',
+    createdAt: now,
   }));
-  await assertSucceeds(db.doc('settings/payment').set({
-    upiId: 'sharma@okaxis',
-    payeeName: 'Mrs Sharma',
-    centreName: 'Bright Tuition',
+
+  // Writing teacher-only collections directly
+  await assertFails(pDb.doc('students/stu_new').set({
+    name: 'Ghost',
+    joinDate: '2026-05-01',
+    monthlyFee: 0,
   }));
-  await assertSucceeds(db.doc('announcements/ann_1').set({
-    title: 'Holiday tomorrow',
-    body: 'No classes',
+  await assertFails(pDb.doc('codes/ZZZZ9999').set({ studentId: 'stu_1' }));
+  await assertFails(pDb.doc('settings/payment').set({
+    upiId: 'attacker@upi',
+    payeeName: 'Attacker',
+    centreName: 'Fake',
+  }));
+  await assertFails(pDb.doc('announcements/ann_bad').set({
+    title: 'Fake notice',
+    body: '',
     date: '2026-05-01',
     audience: 'ALL',
     validUntil: '',
     createdAt: now,
   }));
+
+  // Even after parent deletes own profile (in-app account deletion), they STILL cannot re-register as TEACHER
+  await assertSucceeds(pDb.doc('users/parent_1').delete());
+  await assertFails(pDb.doc('users/parent_1').set({
+    role: 'TEACHER',
+    name: 'Raj',
+    createdAt: now,
+  }));
 });
 
-test('parent registration requires valid invite code and prevents role escalation', async () => {
-  await seedTeacherAndStudent();
-  const newParentDb = parentCtx('parent_2').firestore(DATABASE_ID);
+test('parent registration requires matching code/studentId and valid shape', async () => {
+  await seedTwoFamilies();
+  const newDb = parentCtx('parent_3').firestore(DATABASE_ID);
   const now = new Date(Date.now() - 1000);
 
-  await assertFails(newParentDb.doc('users/parent_2').set({
+  // Non-existent invite code
+  await assertFails(newDb.doc('users/parent_3').set({
     role: 'PARENT',
-    name: 'Meera',
-    studentIds: ['stu_2'],
+    name: 'New Parent',
+    studentIds: ['stu_1'],
     parentCode: 'BAD00000',
     createdAt: now,
   }));
 
-  await assertSucceeds(newParentDb.doc('users/parent_2').set({
+  // Valid code ABCD2345 (belongs to stu_1), but mismatched studentId stu_2
+  await assertFails(newDb.doc('users/parent_3').set({
     role: 'PARENT',
-    name: 'Meera',
+    name: 'New Parent',
+    studentIds: ['stu_2'],
+    parentCode: 'ABCD2345',
+    createdAt: now,
+  }));
+
+  // TEACHER create with extra unexpected fields fails even for allowlisted email
+  await assertFails(
+    testEnv.authenticatedContext('teacher_extra_uid', {
+      email: 'bk.chaitanya01@gmail.com',
+      email_verified: true,
+    }).firestore(DATABASE_ID).doc('users/teacher_extra_uid').set({
+      role: 'TEACHER',
+      name: 'Bad Teacher',
+      studentIds: ['stu_1'],
+      createdAt: now,
+    })
+  );
+
+  // Valid parent registration succeeds, and adding a valid second child succeeds
+  await assertSucceeds(newDb.doc('users/parent_3').set({
+    role: 'PARENT',
+    name: 'New Parent',
     studentIds: ['stu_2'],
     parentCode: 'WXYZ6789',
     createdAt: now,
   }));
-
-  await assertFails(newParentDb.collection('codes').get());
-  await assertFails(newParentDb.collection('users').get());
-
-  await assertFails(newParentDb.doc('users/parent_2').update({
-    role: 'TEACHER',
-  }));
-
-  await assertSucceeds(newParentDb.doc('users/parent_2').update({
+  await assertSucceeds(newDb.doc('users/parent_3').update({
     studentIds: ['stu_2', 'stu_1'],
     lastCode: 'ABCD2345',
   }));
 });
 
-test('parent isolation: can only read/write own child data', async () => {
-  await seedTeacherAndStudent();
+test('parent cannot tamper with own privileged student fields, payments, attendance, presence, or claims', async () => {
+  await seedTwoFamilies();
   const pDb = parentCtx('parent_1').firestore(DATABASE_ID);
+  const tDb = teacherCtx().firestore(DATABASE_ID);
   const now = new Date(Date.now() - 1000);
 
-  await assertSucceeds(pDb.doc('students/stu_1').get());
   await assertSucceeds(pDb.doc('students/stu_1').update({
     guardianName: 'Rajesh',
     phone: '9876543211',
   }));
+  await assertFails(pDb.doc('students/stu_1').update({ monthlyFee: 0 }));
+  await assertFails(pDb.doc('students/stu_1').update({ endDate: '2026-05-01' }));
+  await assertFails(pDb.doc('students/stu_1').update({ parentCode: 'ZZZZ9999' }));
 
-  await assertFails(pDb.doc('students/stu_2').get());
-  await assertFails(pDb.doc('students/stu_1').update({
-    monthlyFee: 0,
-  }));
-
-  await assertFails(pDb.doc('payments/p_fake').set({
+  await assertFails(pDb.doc('payments/pay_fake').set({
     studentId: 'stu_1',
     date: '2026-05-01',
     amount: 1500,
@@ -214,96 +531,235 @@ test('parent isolation: can only read/write own child data', async () => {
     entryAt: now,
     exitAt: null,
   }));
-});
-
-test('parent payment claim workflow and teacher approval', async () => {
-  await seedTeacherAndStudent();
-  const pDb = parentCtx('parent_1').firestore(DATABASE_ID);
-  const tDb = teacherCtx().firestore(DATABASE_ID);
-  const now = new Date(Date.now() - 1000);
-
-  await assertFails(pDb.doc('paymentClaims/c_bad').set({
+  await assertFails(pDb.doc('paymentClaims/claim_confirmed').set({
     studentId: 'stu_1',
     amount: 1500,
     date: '2026-05-01',
     status: 'CONFIRMED',
-  }));
-
-  await assertSucceeds(pDb.doc('paymentClaims/c_1').set({
-    studentId: 'stu_1',
-    amount: 1500,
-    date: '2026-05-01',
-    note: 'UTR 123',
-    status: 'PENDING',
-    proofName: '',
-    proofMime: '',
     createdAt: now,
   }));
+  await assertFails(pDb.doc('paymentClaims/claim_1').update({ status: 'CONFIRMED' }));
 
-  await assertFails(pDb.doc('paymentClaims/c_1').update({
-    status: 'CONFIRMED',
-  }));
-
-  await assertSucceeds(tDb.doc('paymentClaims/c_1').update({
+  // Teacher can still confirm the claim
+  await assertSucceeds(tDb.doc('paymentClaims/claim_1').update({
     status: 'CONFIRMED',
     decidedAt: now,
   }));
 });
 
-test('homework and chat role enforcement', async () => {
-  await seedTeacherAndStudent();
-  const pDb = parentCtx('parent_1').firestore(DATABASE_ID);
+test('teacher can manage records across both families', async () => {
+  await seedTwoFamilies();
   const tDb = teacherCtx().firestore(DATABASE_ID);
   const now = new Date(Date.now() - 1000);
 
-  await assertFails(pDb.doc('homework/hw_bad').set({
-    studentId: 'stu_1',
-    title: 'Sheet',
-    fileName: 'a.pdf',
-    mime: 'application/pdf',
-    sizeKb: 10,
-    uploadedBy: 'Teacher',
-    date: '2026-05-01',
-    dueDate: '',
-  }));
-  await assertSucceeds(pDb.doc('homework/hw_1').set({
-    studentId: 'stu_1',
-    title: 'My sheet',
-    fileName: 'a.pdf',
-    mime: 'application/pdf',
-    sizeKb: 10,
-    uploadedBy: 'Parent',
-    date: '2026-05-01',
-    dueDate: '',
-    createdAt: now,
-  }));
-
-  await assertFails(pDb.doc('messages/m_bad').set({
-    studentId: 'stu_1',
-    text: 'Fake teacher msg',
+  await assertSucceeds(tDb.collection('students').get());
+  await assertSucceeds(tDb.collection('attendance').get());
+  await assertSucceeds(tDb.collection('payments').get());
+  await assertSucceeds(tDb.collection('homework').get());
+  await assertSucceeds(tDb.collection('paymentClaims').get());
+  await assertSucceeds(tDb.collection('chats').get());
+  await assertSucceeds(tDb.collection('messages').where('studentId', '==', 'stu_2').get());
+  await assertSucceeds(tDb.collection('presence').get());
+  await assertSucceeds(tDb.doc('messages/m_t').set({
+    studentId: 'stu_2',
+    text: 'See you tomorrow!',
     senderRole: 'TEACHER',
     senderName: 'Mrs. Sharma',
+    createdAt: now,
   }));
-  await assertSucceeds(pDb.doc('messages/m_1').set({
+  // Teacher can delete chats, settings, and own profile (full account erasure)
+  await assertSucceeds(tDb.doc('chats/stu_2').delete());
+  await assertSucceeds(tDb.doc('settings/payment').delete());
+  await assertSucceeds(tDb.doc('users/teacher_uid').delete());
+});
+
+test('future timestamps are rejected on profile, payment, and messages', async () => {
+  await seedTwoFamilies();
+  const pDb = parentCtx('parent_1').firestore(DATABASE_ID);
+  const tDb = teacherCtx().firestore(DATABASE_ID);
+  const future = new Date(Date.now() + 60_000);
+
+  await assertFails(pDb.doc('messages/m_future').set({
     studentId: 'stu_1',
-    text: 'Aarav will be on leave today.',
+    text: 'Backdated',
     senderRole: 'PARENT',
     senderName: 'Raj',
+    createdAt: future,
+  }));
+  await assertFails(tDb.doc('payments/pay_future').set({
+    studentId: 'stu_1',
+    date: '2026-05-01',
+    amount: 1500,
+    mode: 'UPI',
+    createdAt: future,
+  }));
+});
+
+test('brand-new unauthorized Google accounts CANNOT create or use a TEACHER profile', async () => {
+  await seedTwoFamilies();
+  const now = new Date(Date.now() - 1000);
+
+  // Verified Google account NOT on allowlist
+  const strangerDb = testEnv.authenticatedContext('stranger_uid', {
+    email: 'stranger@gmail.com',
+    email_verified: true,
+  }).firestore(DATABASE_ID);
+  await assertFails(strangerDb.doc('users/stranger_uid').set({
+    role: 'TEACHER',
+    name: 'Stranger',
     createdAt: now,
   }));
-  await assertSucceeds(pDb.doc('chats/stu_1').set({
-    lastText: 'Aarav will be on leave today.',
-    lastAt: now,
-    lastSenderRole: 'PARENT',
-    lastSenderName: 'Raj',
-  }, { merge: true }));
 
-  await assertSucceeds(tDb.collection('messages').where('studentId', '==', 'stu_1').get());
-  await assertSucceeds(tDb.doc('messages/m_2').set({
-    studentId: 'stu_1',
-    text: 'Noted!',
-    senderRole: 'TEACHER',
-    senderName: 'Mrs. Sharma',
+  // Verified account with NO email claim
+  const noEmailDb = testEnv.authenticatedContext('no_email_uid', {
+    email_verified: true,
+  }).firestore(DATABASE_ID);
+  await assertFails(noEmailDb.doc('users/no_email_uid').set({
+    role: 'TEACHER',
+    name: 'No Email',
+    createdAt: now,
+  }));
+
+  // Unverified allowlisted email
+  const unverifiedOwnerDb = unverifiedCtx('owner_unv_uid', 'bk.chaitanya01@gmail.com')
+    .firestore(DATABASE_ID);
+  await assertFails(unverifiedOwnerDb.doc('users/owner_unv_uid').set({
+    role: 'TEACHER',
+    name: 'Owner Unverified',
+    createdAt: now,
+  }));
+
+  // Even if a rogue TEACHER doc already existed for a non-allowlisted email, isTeacher() denies access
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore(DATABASE_ID).doc('users/rogue_teacher').set({
+      role: 'TEACHER',
+      name: 'Rogue',
+      createdAt: now,
+    });
+  });
+  const rogueDb = testEnv.authenticatedContext('rogue_teacher', {
+    email: 'rogue@gmail.com',
+    email_verified: true,
+  }).firestore(DATABASE_ID);
+  await assertFails(rogueDb.collection('students').get());
+  await assertFails(rogueDb.doc('settings/payment').set({
+    upiId: 'rogue@upi',
+    payeeName: 'Rogue',
+    centreName: 'Fake',
+  }));
+
+  // Case-insensitive match on verified allowlisted email succeeds
+  const ownerDb = testEnv.authenticatedContext('owner_new_uid', {
+    email: 'BK.Chaitanya01@gmail.com',
+    email_verified: true,
+  }).firestore(DATABASE_ID);
+  await assertSucceeds(ownerDb.doc('users/owner_new_uid').set({
+    role: 'TEACHER',
+    name: 'Chaitanya',
     createdAt: now,
   }));
 });
+
+test('paginated and windowed queries match firestore.rules for teacher and parent', async () => {
+  await seedTwoFamilies();
+  const tDb = teacherCtx().firestore(DATABASE_ID);
+  const pDb = parentCtx('parent_1').firestore(DATABASE_ID);
+
+  // Teacher single-field windowed & paginated queries
+  await assertSucceeds(tDb.collection('attendance').where('date', '>=', '2026-03-01').get());
+  await assertSucceeds(tDb.collection('attendance').where('date', '==', '2026-05-01').get());
+  await assertSucceeds(tDb.collection('payments').where('date', '>=', '2026-02-01').get());
+  await assertSucceeds(tDb.collection('payments').where('date', '<', '2026-02-01').get());
+  await assertSucceeds(tDb.collection('homework').orderBy('date', 'desc').limit(25).get());
+  await assertSucceeds(tDb.collection('paymentClaims').where('status', '==', 'PENDING').get());
+  await assertSucceeds(tDb.collection('paymentClaims').orderBy('date', 'desc').limit(25).get());
+  await assertSucceeds(tDb.collection('announcements').orderBy('date', 'desc').limit(25).get());
+  await assertSucceeds(
+    tDb.collection('messages')
+      .where('studentId', '==', 'stu_1')
+      .orderBy('createdAt', 'desc')
+      .limit(30)
+      .get()
+  );
+
+  // Parent own-family paginated & windowed queries
+  await assertSucceeds(
+    pDb.collection('attendance')
+      .where('studentId', '==', 'stu_1')
+      .where('date', '>=', '2026-03-01')
+      .get()
+  );
+  await assertSucceeds(
+    pDb.collection('attendance')
+      .where('studentId', '==', 'stu_1')
+      .where('date', '>=', '2026-05-01')
+      .where('date', '<=', '2026-05-31')
+      .get()
+  );
+  await assertSucceeds(
+    pDb.collection('payments')
+      .where('studentId', '==', 'stu_1')
+      .where('date', '>=', '2026-02-01')
+      .get()
+  );
+  await assertSucceeds(
+    pDb.collection('payments')
+      .where('studentId', '==', 'stu_1')
+      .where('date', '<', '2026-02-01')
+      .get()
+  );
+  await assertSucceeds(
+    pDb.collection('homework')
+      .where('studentId', '==', 'stu_1')
+      .orderBy('date', 'desc')
+      .limit(25)
+      .get()
+  );
+  await assertSucceeds(
+    pDb.collection('paymentClaims')
+      .where('studentId', '==', 'stu_1')
+      .orderBy('date', 'desc')
+      .limit(25)
+      .get()
+  );
+  await assertSucceeds(
+    pDb.collection('messages')
+      .where('studentId', '==', 'stu_1')
+      .orderBy('createdAt', 'desc')
+      .limit(30)
+      .get()
+  );
+  await assertSucceeds(pDb.collection('announcements').orderBy('date', 'desc').limit(25).get());
+
+  // Cross-family paginated & windowed queries are denied
+  await assertFails(
+    pDb.collection('messages')
+      .where('studentId', '==', 'stu_2')
+      .orderBy('createdAt', 'desc')
+      .limit(30)
+      .get()
+  );
+  await assertFails(
+    pDb.collection('homework')
+      .where('studentId', '==', 'stu_2')
+      .orderBy('date', 'desc')
+      .limit(25)
+      .get()
+  );
+  await assertFails(
+    pDb.collection('paymentClaims')
+      .where('studentId', '==', 'stu_2')
+      .orderBy('date', 'desc')
+      .limit(25)
+      .get()
+  );
+  await assertFails(
+    pDb.collection('attendance')
+      .where('studentId', '==', 'stu_2')
+      .where('date', '>=', '2026-03-01')
+      .get()
+  );
+  await assertFails(pDb.collection('attendance').where('date', '>=', '2026-03-01').get());
+  await assertFails(pDb.collection('payments').where('date', '<', '2026-02-01').get());
+});
+

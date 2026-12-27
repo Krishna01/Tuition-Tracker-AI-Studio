@@ -12,13 +12,17 @@ import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.graphics.createBitmap
 import java.io.File
 import java.util.Locale
 
@@ -36,7 +40,7 @@ object Export {
             i.clipData = ClipData.newRawUri("", uri)
             ctx.startActivity(Intent.createChooser(i, title))
         } catch (_: Exception) {
-            Toast.makeText(ctx, "Could not share file", Toast.LENGTH_SHORT).show()
+            Toast.makeText(ctx, ctx.getString(R.string.err_could_not_share), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -51,12 +55,12 @@ object Export {
             rows.forEach { r -> append(r.joinToString(",") { esc(it) }).append("\n") }
         }
         f.writeText(text)
-        share(ctx, f, "text/csv", "Share $fileName")
+        share(ctx, f, "text/csv", ctx.getString(R.string.export_share_title, fileName))
     }
 
     /** Draws the app icon (round-cornered) into a bitmap for the PDF header. */
     private fun logoBitmap(ctx: Context, px: Int): Bitmap? = try {
-        val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888)
+        val bmp = createBitmap(px, px)
         val cv = Canvas(bmp)
         val clip = Path().apply {
             addRoundRect(0f, 0f, px.toFloat(), px.toFloat(), px * 0.22f, px * 0.22f, Path.Direction.CW)
@@ -84,37 +88,37 @@ object Export {
         val line = Paint().apply { strokeWidth = 1f }
         var y = 70f
         logoBitmap(ctx, 52)?.let { c.drawBitmap(it, 40f, 32f, null) }
-        c.drawText("Tuition Fee Receipt", 104f, 58f, title)
-        c.drawText(centre.ifBlank { "Tuition Tracker" }, 104f, 76f, Paint().apply { textSize = 12f; color = 0xFF666666.toInt() })
+        c.drawText(ctx.getString(R.string.receipt_title), 104f, 58f, title)
+        c.drawText(centre.ifBlank { ctx.getString(R.string.app_name) }, 104f, 76f, Paint().apply { textSize = 12f; color = 0xFF666666.toInt() })
         y += 20f
         c.drawLine(40f, y, 555f, y, line); y += 30f
         val rows = listOf(
-            "Receipt No" to receiptNo(p),
-            "Date" to p.date,
-            "Student" to s.name,
-            "Class / grade" to s.grade,
-            "Parent / guardian" to s.guardianName,
-            "Amount received" to rs(p.amount),
-            "Payment mode" to p.mode,
-            "Note" to p.note
+            ctx.getString(R.string.receipt_no) to receiptNo(p),
+            ctx.getString(R.string.receipt_date) to p.date,
+            ctx.getString(R.string.receipt_student) to s.name,
+            ctx.getString(R.string.receipt_grade) to s.grade,
+            ctx.getString(R.string.receipt_guardian) to s.guardianName,
+            ctx.getString(R.string.receipt_amount) to rs(p.amount),
+            ctx.getString(R.string.receipt_mode) to p.mode,
+            ctx.getString(R.string.receipt_note) to p.note
         )
         rows.forEach { (k, v) -> c.drawText("$k:", 40f, y, bold); c.drawText(v, 200f, y, body); y += 26f }
         y += 6f
         c.drawLine(40f, y, 555f, y, line); y += 28f
-        c.drawText("Account summary (as of ${today()})", 40f, y, bold); y += 26f
+        c.drawText(ctx.getString(R.string.receipt_account_summary, today()), 40f, y, bold); y += 26f
         listOf(
-            "Fee per month" to rs(s.monthlyFee),
-            "Pending" to rs(fee.due.coerceAtLeast(0.0))
+            ctx.getString(R.string.receipt_fee_month) to rs(s.monthlyFee),
+            ctx.getString(R.string.receipt_pending) to rs(fee.due.coerceAtLeast(0.0))
         ).forEach { (k, v) -> c.drawText("$k:", 40f, y, bold); c.drawText(v, 200f, y, body); y += 26f }
         y += 40f
-        c.drawText("Thank you!", 40f, y, body)
+        c.drawText(ctx.getString(R.string.receipt_thank_you), 40f, y, body)
         c.drawLine(380f, y + 20f, 555f, y + 20f, line)
-        c.drawText("Teacher's signature", 380f, y + 36f, Paint().apply { textSize = 11f; color = 0xFF666666.toInt() })
+        c.drawText(ctx.getString(R.string.receipt_signature), 380f, y + 36f, Paint().apply { textSize = 11f; color = 0xFF666666.toInt() })
         doc.finishPage(page)
         val f = outFile(ctx, "Receipt_${s.name.replace(" ", "_")}_${p.date}_R${p.id}.pdf")
         f.outputStream().use { doc.writeTo(it) }
         doc.close()
-        share(ctx, f, "application/pdf", "Share receipt")
+        share(ctx, f, "application/pdf", ctx.getString(R.string.export_share_receipt))
     }
 }
 
@@ -124,14 +128,40 @@ fun ExportScreen(vm: AppVM) {
     val students by vm.students.collectAsState()
     val pays by vm.payments.collectAsState()
     val att by vm.attendance.collectAsState()
-    val fw = Modifier.fillMaxWidth()
-    val name = { id: String -> students.find { it.id == id }?.name ?: "?" }
+    val exportingAtt by vm.loadingExportAttendance.collectAsState()
+    val loaded by vm.loadedSections.collectAsState()
+    val errors by vm.sectionErrors.collectAsState()
+    val fw = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
+    val unknownName = stringResource(R.string.common_unknown_student)
+    val name = { id: String -> students.find { it.id == id }?.name ?: unknownName }
+
+    val loading = vm.isLoading(loaded, errors, "students", "payments", "attendance")
+    val err = vm.errorFor(errors, "students", "payments", "attendance")
+
+    if (loading && students.isEmpty()) {
+        LoadingView(stringResource(R.string.export_loading))
+        return
+    }
+    if (err != null && students.isEmpty()) {
+        ErrorView(err, onRetry = { vm.retrySync() })
+        return
+    }
+
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("Export your data as CSV (opens in Excel / Google Sheets) and share it via WhatsApp, email or Drive.")
-        Button(modifier = fw, onClick = {
+        if (err != null) ErrorBanner(err, onRetry = { vm.retrySync() })
+        if (students.isEmpty() && pays.isEmpty() && att.isEmpty()) {
+            EmptyView(
+                icon = Icons.Outlined.FileUpload,
+                title = stringResource(R.string.export_empty_title),
+                subtitle = stringResource(R.string.export_empty_sub)
+            )
+            return
+        }
+        Text(stringResource(R.string.export_intro))
+        Button(modifier = fw, enabled = students.isNotEmpty(), onClick = {
             Export.csv(
                 ctx,
                 "students_${today()}.csv",
@@ -144,8 +174,8 @@ fun ExportScreen(vm: AppVM) {
                     )
                 }
             )
-        }) { Text("Students & fee summary (CSV)") }
-        Button(modifier = fw, onClick = {
+        }) { Text(stringResource(R.string.export_students_csv)) }
+        Button(modifier = fw, enabled = pays.isNotEmpty(), onClick = {
             Export.csv(
                 ctx,
                 "fee_payments_${today()}.csv",
@@ -154,17 +184,39 @@ fun ExportScreen(vm: AppVM) {
                     listOf(Export.receiptNo(it), it.date, name(it.studentId), it.amount.toString(), it.mode, it.note)
                 }
             )
-        }) { Text("All fee payments (CSV)") }
-        Button(modifier = fw, onClick = {
-            Export.csv(
-                ctx,
-                "attendance_${today()}.csv",
-                listOf("Date", "Student", "Status"),
-                att.sortedBy { it.date }.map {
-                    listOf(it.date, name(it.studentId), if (it.present) "Present" else "Absent")
+        }) { Text(stringResource(R.string.export_payments_csv)) }
+        Button(
+            modifier = fw,
+            enabled = students.isNotEmpty() && !exportingAtt,
+            onClick = {
+                vm.loadAllAttendanceForExport { allAtt ->
+                    Export.csv(
+                        ctx,
+                        "attendance_${today()}.csv",
+                        listOf("Date", "Student", "Status"),
+                        allAtt.sortedBy { it.date }.map {
+                            listOf(
+                                it.date,
+                                name(it.studentId),
+                                ctx.getString(if (it.present) R.string.att_present else R.string.att_absent)
+                            )
+                        }
+                    )
                 }
-            )
-        }) { Text("Attendance records (CSV)") }
-        Text("Fee receipts (PDF): open Fees & Trend and tap Receipt on any payment.", style = MaterialTheme.typography.labelMedium)
+            }
+        ) {
+            if (exportingAtt) {
+                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.export_loading_attendance))
+            } else {
+                Text(stringResource(R.string.export_attendance_csv))
+            }
+        }
+        Text(
+            stringResource(R.string.export_receipt_hint),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }

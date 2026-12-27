@@ -21,8 +21,8 @@ object Notifs {
             val nm = ctx.getSystemService(NotificationManager::class.java)
             if (nm.getNotificationChannel(CHANNEL) == null) {
                 nm.createNotificationChannel(
-                    NotificationChannel(CHANNEL, "Tuition updates", NotificationManager.IMPORTANCE_DEFAULT)
-                        .apply { description = "Payments, homework and announcements" }
+                    NotificationChannel(CHANNEL, ctx.getString(R.string.notif_channel_name), NotificationManager.IMPORTANCE_DEFAULT)
+                        .apply { description = ctx.getString(R.string.notif_channel_desc) }
                 )
             }
         }
@@ -54,6 +54,6 @@ object Notifs {
             .setAutoCancel(true)
             .build()
         if (msgs.size <= 4) msgs.forEachIndexed { i, (t, x) -> nm.notify(base + i, build(t, x)) }
-        else nm.notify(base, build("${msgs.size} new updates", msgs.take(3).joinToString("\n") { it.second } + "\n…"))
+        else nm.notify(base, build(ctx.getString(R.string.notif_many_updates, msgs.size), msgs.take(3).joinToString("\n") { it.second } + "\n…"))
     }
 }

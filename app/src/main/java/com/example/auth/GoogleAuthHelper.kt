@@ -33,6 +33,7 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.NoCredentialException
 import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -98,6 +99,8 @@ fun attemptAutoSignIn(
             }
         } catch (e: CancellationException) {
             throw e
+        } catch (_: NoCredentialException) {
+            onUnauthenticated()
         } catch (_: Exception) {
             onUnauthenticated()
         }
@@ -113,13 +116,13 @@ fun onGoogleSignInClicked(
     onAuthCancelled: () -> Unit = {},
 ) {
     val activity = context.findActivity() ?: run {
-        onAuthError("Unable to launch Google Sign-In without an Activity context.")
+        onAuthError(context.getString(R.string.err_auth_no_activity))
         return
     }
     val clientId = try {
         context.getString(R.string.default_web_client_id)
     } catch (_: Exception) {
-        onAuthError("Google Sign-In configuration missing: default_web_client_id not found.")
+        onAuthError(context.getString(R.string.err_auth_missing_config))
         return
     }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
@@ -137,16 +140,19 @@ fun onGoogleSignInClicked(
                 ).await()
                 onAuthSuccess()
             } else {
-                onAuthError("Unexpected credential type received.")
+                onAuthError(context.getString(R.string.err_auth_unexpected_cred))
             }
         } catch (e: GetCredentialCancellationException) {
             Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
             onAuthCancelled()
+        } catch (e: NoCredentialException) {
+            Log.w("Auth", "No Google credential available: ${e.message}", e)
+            onAuthError(context.getString(R.string.err_auth_no_account))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "Sign in failed. Please try again.")
+            onAuthError(e.localizedMessage ?: context.getString(R.string.err_auth_failed))
         }
     }
 }
@@ -167,6 +173,64 @@ fun signOut(
                 onSignOutComplete()
             }
         }
+    }
+}
+
+sealed interface ReauthResult {
+    data object Success : ReauthResult
+    data object Cancelled : ReauthResult
+    data object WrongAccount : ReauthResult
+    data class Error(val message: String) : ReauthResult
+}
+
+/**
+ * Prompts interactive Google Sign-In and re-authenticates the currently signed-in
+ * Firebase user so sensitive operations like account deletion succeed reliably.
+ */
+suspend fun reauthenticateWithGoogle(context: Context): ReauthResult {
+    val currentUser = Firebase.auth.currentUser
+        ?: return ReauthResult.Error(context.getString(R.string.err_sign_in_first))
+    val activity = context.findActivity()
+        ?: return ReauthResult.Error(context.getString(R.string.err_auth_no_activity))
+    val clientId = try {
+        context.getString(R.string.default_web_client_id)
+    } catch (_: Exception) {
+        return ReauthResult.Error(context.getString(R.string.err_auth_missing_config))
+    }
+    val cm = CredentialManager.create(context)
+    val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
+    val request = GetCredentialRequest.Builder()
+        .addCredentialOption(signInOption)
+        .build()
+
+    return try {
+        val cred = cm.getCredential(activity, request).credential
+        if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+            val idCred = GoogleIdTokenCredential.createFrom(cred.data)
+            val expectedEmail = currentUser.email
+            if (!expectedEmail.isNullOrBlank() &&
+                !idCred.id.equals(expectedEmail, ignoreCase = true)
+            ) {
+                return ReauthResult.WrongAccount
+            }
+            currentUser.reauthenticate(
+                GoogleAuthProvider.getCredential(idCred.idToken, null)
+            ).await()
+            ReauthResult.Success
+        } else {
+            ReauthResult.Error(context.getString(R.string.err_auth_unexpected_cred))
+        }
+    } catch (e: GetCredentialCancellationException) {
+        Log.w("Auth", "Re-authentication cancelled: ${e.message}", e)
+        ReauthResult.Cancelled
+    } catch (e: NoCredentialException) {
+        Log.w("Auth", "No Google credential for re-auth: ${e.message}", e)
+        ReauthResult.Error(context.getString(R.string.err_auth_no_account))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.e("Auth", "Re-authentication failed", e)
+        ReauthResult.Error(e.localizedMessage ?: context.getString(R.string.err_auth_failed))
     }
 }
 
@@ -220,7 +284,7 @@ fun GoogleSignInButton(
             )
             Spacer(Modifier.width(12.dp))
             Text(
-                text = "Signing in…",
+                text = stringResource(R.string.auth_signing_in),
                 style = MaterialTheme.typography.labelLarge,
             )
         } else {

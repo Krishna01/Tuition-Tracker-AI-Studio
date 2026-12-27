@@ -1,21 +1,40 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# Project-specific R8 / ProGuard rules for Tuition Tracker
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Preserve line numbers for readable Play Console crash stack traces,
+# while hiding original source file names.
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Required for Firestore reflection, Kotlin metadata, and annotations.
+-keepattributes Signature,*Annotation*,InnerClasses,EnclosingMethod
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Keep @Keep annotated classes and members (all Firestore models in Data.kt).
+-keep @androidx.annotation.Keep class * { *; }
+-keepclassmembers class * {
+    @androidx.annotation.Keep *;
+}
+
+# Explicit keep for Firestore model classes and their public fields/getters/setters.
+-keepclassmembers class com.example.User { *; }
+-keepclassmembers class com.example.Student { *; }
+-keepclassmembers class com.example.Attendance { *; }
+-keepclassmembers class com.example.Payment { *; }
+-keepclassmembers class com.example.Homework { *; }
+-keepclassmembers class com.example.Announcement { *; }
+-keepclassmembers class com.example.UpiSettings { *; }
+-keepclassmembers class com.example.PaymentClaim { *; }
+-keepclassmembers class com.example.ChatMessage { *; }
+-keepclassmembers class com.example.Chat { *; }
+-keepclassmembers class com.example.Presence { *; }
+
+# Keep Firestore DocumentId / Exclude / IgnoreExtraProperties annotations intact.
+-keep class com.google.firebase.firestore.** { *; }
+-keepclassmembers class * {
+    @com.google.firebase.firestore.DocumentId *;
+    @com.google.firebase.firestore.Exclude *;
+    @com.google.firebase.firestore.PropertyName *;
+}
+
+# Jetpack Credential Manager & Google Identity Services (reflective provider lookup).
+-keep class androidx.credentials.** { *; }
+-keep class com.google.android.libraries.identity.googleid.** { *; }

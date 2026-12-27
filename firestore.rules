@@ -15,8 +15,17 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
     }
 
+    function isAllowedTeacherEmail() {
+      return signedIn()
+        && ('email' in request.auth.token)
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() in [
+          'bk.chaitanya01@gmail.com'
+        ];
+    }
+
     function isTeacher() {
-      return hasProfile() && profile().role == 'TEACHER';
+      return hasProfile() && profile().role == 'TEACHER' && isAllowedTeacherEmail();
     }
 
     function ownedIds(d) {
@@ -130,6 +139,7 @@ service cloud.firestore {
             || (request.resource.data.createdAt is timestamp && request.resource.data.createdAt <= request.time))
         && (
           (request.resource.data.role == 'TEACHER'
+            && isAllowedTeacherEmail()
             && request.resource.data.keys().hasOnly(['role', 'name', 'createdAt']))
           ||
           (request.resource.data.role == 'PARENT'
@@ -153,9 +163,18 @@ service cloud.firestore {
         && isBoundedString(request.resource.data.lastCode, 16)
         && request.resource.data.lastCode.size() == 8
         && exists(/databases/$(database)/documents/codes/$(request.resource.data.lastCode))
+        && !(get(/databases/$(database)/documents/codes/$(request.resource.data.lastCode)).data.studentId
+             in ownedIds(resource.data))
         && get(/databases/$(database)/documents/codes/$(request.resource.data.lastCode)).data.studentId
-           in request.resource.data.studentIds;
-      allow delete: if false;
+           in request.resource.data.studentIds
+        && request.resource.data.studentIds.hasOnly(
+             ownedIds(resource.data).concat([
+               get(/databases/$(database)/documents/codes/$(request.resource.data.lastCode)).data.studentId
+             ])
+           );
+      // Account owner may delete their own profile (Play Store in-app account deletion).
+      // Re-creating a TEACHER profile still requires isAllowedTeacherEmail() above.
+      allow delete: if signedIn() && request.auth.uid == uid;
     }
 
     // Parent invite codes: lookup by exact code only, never listable.
@@ -239,7 +258,7 @@ service cloud.firestore {
 
     match /chats/{sid} {
       allow read: if isTeacher() || isParentOf(sid);
-      allow write: if (isTeacher() || isParentOf(sid))
+      allow create, update: if (isTeacher() || isParentOf(sid))
         && request.resource.data.keys().hasOnly([
           'lastText', 'lastAt', 'lastSenderRole', 'lastSenderName', 'teacherReadAt', 'parentReadAt'
         ])
@@ -247,6 +266,7 @@ service cloud.firestore {
         && (!('lastAt' in request.resource.data) || isValidTimestampOrNull(request.resource.data.lastAt))
         && (!('teacherReadAt' in request.resource.data) || isValidTimestampOrNull(request.resource.data.teacherReadAt))
         && (!('parentReadAt' in request.resource.data) || isValidTimestampOrNull(request.resource.data.parentReadAt));
+      allow delete: if isTeacher();
     }
 
     match /messages/{id} {
@@ -276,11 +296,12 @@ service cloud.firestore {
 
     match /settings/{doc} {
       allow read: if hasProfile();
-      allow write: if isTeacher()
+      allow create, update: if isTeacher()
         && request.resource.data.keys().hasOnly(['upiId', 'payeeName', 'centreName'])
         && isBoundedString(request.resource.data.get('upiId', ''), 120)
         && isBoundedString(request.resource.data.get('payeeName', ''), 120)
         && isBoundedString(request.resource.data.get('centreName', ''), 120);
+      allow delete: if isTeacher();
     }
 
     match /announcements/{id} {

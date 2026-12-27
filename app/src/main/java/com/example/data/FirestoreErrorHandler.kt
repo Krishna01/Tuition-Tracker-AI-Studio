@@ -1,6 +1,8 @@
 package com.example.data
 
+import android.content.Context
 import android.util.Log
+import com.example.R
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -60,18 +62,21 @@ fun handleFirestoreError(
     return jsonString
 }
 
-fun friendlyFirestoreMessage(error: Throwable, fallback: String): String {
+fun friendlyFirestoreMessage(error: Throwable, fallback: String, context: Context? = null): String {
     val firestoreError = generateSequence(error) { it.cause }
         .filterIsInstance<FirebaseFirestoreException>()
         .firstOrNull()
     val rawMessage = (firestoreError ?: error).message ?: return fallback
     return when {
         rawMessage.contains("Quota exceeded", ignoreCase = true) ->
-            "Daily database quota reached. Please try again tomorrow."
+            context?.getString(R.string.err_quota_exceeded)
+                ?: "Daily database quota reached. Please try again tomorrow."
         rawMessage.contains("PERMISSION_DENIED", ignoreCase = true) ->
-            "You do not have permission to perform this action. Please sign in again."
+            context?.getString(R.string.err_permission_denied)
+                ?: "You do not have permission to perform this action. Please sign in again."
         rawMessage.contains("UNAVAILABLE", ignoreCase = true) ->
-            "Network unavailable. Changes will sync when you reconnect."
+            context?.getString(R.string.err_network_unavailable)
+                ?: "Network unavailable. Changes will sync when you reconnect."
         else -> firestoreError?.localizedMessage ?: error.localizedMessage ?: fallback
     }
 }

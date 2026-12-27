@@ -13,19 +13,41 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.outlined.Cake
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Campaign
+import androidx.compose.material.icons.outlined.CreditCard
+import androidx.compose.material.icons.outlined.EventBusy
+import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material.icons.outlined.MeetingRoom
+import androidx.compose.material.icons.outlined.MenuBook
+import androidx.compose.material.icons.outlined.Notes
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.PersonOff
+import androidx.compose.material.icons.outlined.Phone
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.SearchOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 @Composable
 fun Dashboard(vm: AppVM, user: User, go: (String) -> Unit) {
@@ -37,6 +59,20 @@ fun Dashboard(vm: AppVM, user: User, go: (String) -> Unit) {
     val claims by vm.claims.collectAsState()
     val anns by vm.announcements.collectAsState()
     val hw by vm.homework.collectAsState()
+    val loaded by vm.loadedSections.collectAsState()
+    val errors by vm.sectionErrors.collectAsState()
+
+    val loading = vm.isLoading(loaded, errors, "students", "payments", "attendance")
+    val err = vm.errorFor(errors, "students", "payments", "attendance")
+
+    if (loading && students.isEmpty()) {
+        LoadingView(stringResource(R.string.dash_loading))
+        return
+    }
+    if (err != null && students.isEmpty()) {
+        ErrorView(err, onRetry = { vm.retrySync() })
+        return
+    }
 
     Column(
         Modifier
@@ -45,7 +81,8 @@ fun Dashboard(vm: AppVM, user: User, go: (String) -> Unit) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("Hello, ${user.name} 👋", style = MaterialTheme.typography.headlineSmall)
+        if (err != null) ErrorBanner(err, onRetry = { vm.retrySync() })
+        Text(stringResource(R.string.dash_hello, user.name), style = MaterialTheme.typography.headlineSmall)
         if (user.role == "TEACHER") {
             TeacherHome(students, pays, att, presence, claims, go)
         } else {
@@ -56,14 +93,30 @@ fun Dashboard(vm: AppVM, user: User, go: (String) -> Unit) {
 }
 
 @Composable
-private fun ShortcutTile(emoji: String, title: String, detail: String, modifier: Modifier, onClick: () -> Unit) {
-    Card(modifier.aspectRatio(1f).clickable(onClick = onClick)) {
+private fun ShortcutTile(
+    icon: ImageVector,
+    title: String,
+    detail: String,
+    modifier: Modifier,
+    onClick: () -> Unit
+) {
+    Card(
+        modifier
+            .aspectRatio(1f)
+            .defaultMinSize(minHeight = 48.dp)
+            .clickable(onClickLabel = stringResource(R.string.dash_open_action, title), onClick = onClick)
+    ) {
         Column(
             Modifier.fillMaxSize().padding(8.dp),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(emoji, fontSize = 28.sp)
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(28.dp)
+            )
             Spacer(Modifier.height(6.dp))
             Text(title, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center, maxLines = 1)
             Text(
@@ -86,6 +139,16 @@ private fun TeacherHome(
     claims: List<PaymentClaim>,
     go: (String) -> Unit
 ) {
+    if (students.isEmpty()) {
+        EmptyView(
+            icon = Icons.Outlined.School,
+            title = stringResource(R.string.dash_welcome_title),
+            subtitle = stringResource(R.string.dash_welcome_subtitle),
+            actionLabel = stringResource(R.string.nav_add_student),
+            onAction = { go("students") }
+        )
+        return
+    }
     val active = students.filter { isActive(it) }
     val day = today()
     val present = active.count { s -> att.any { it.studentId == s.id && it.date == day && it.present } }
@@ -98,68 +161,94 @@ private fun TeacherHome(
 
     if (pendingClaims > 0) {
         Card(
-            Modifier.fillMaxWidth().clickable { go("payment") },
+            Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).clickable(onClickLabel = stringResource(R.string.dash_review_claims_action)) { go("payment") },
             colors = CardDefaults.cardColors(containerColor = GoldContainer)
         ) {
-            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("💳 $pendingClaims pending payment claim${if (pendingClaims > 1) "s" else ""} to review", style = MaterialTheme.typography.titleSmall)
+            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(Icons.Outlined.CreditCard, contentDescription = null, tint = OnGoldContainer)
+                Text(
+                    stringResource(
+                        if (pendingClaims == 1) R.string.dash_pending_claim_one else R.string.dash_pending_claim_many,
+                        pendingClaims
+                    ),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = OnGoldContainer
+                )
             }
         }
     }
 
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ShortcutTile("📅", "Attendance", if (marked == 0) "Not marked yet" else "$present of ${active.size} present", Modifier.weight(1f)) { go("attendance") }
-        ShortcutTile("🏫", "Entry / Exit", "$inClass in class now", Modifier.weight(1f)) { go("presence") }
-        ShortcutTile("👩‍🎓", "Students", "${active.size} active", Modifier.weight(1f)) { go("students") }
+        ShortcutTile(
+            Icons.Outlined.CalendarMonth,
+            stringResource(R.string.nav_attendance),
+            if (marked == 0) stringResource(R.string.dash_att_not_marked) else stringResource(R.string.dash_att_present_of, present, active.size),
+            Modifier.weight(1f)
+        ) { go("attendance") }
+        ShortcutTile(
+            Icons.Outlined.MeetingRoom,
+            stringResource(R.string.nav_presence),
+            stringResource(R.string.dash_in_class_now, inClass),
+            Modifier.weight(1f)
+        ) { go("presence") }
+        ShortcutTile(
+            Icons.Outlined.School,
+            stringResource(R.string.nav_students),
+            stringResource(R.string.dash_students_active, active.size),
+            Modifier.weight(1f)
+        ) { go("students") }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        StatCard("Fees received", inr(pays.sumOf { it.amount }), Modifier.weight(1f))
-        StatCard("Fees pending", inr(stats.sumOf { it.due }.coerceAtLeast(0.0)), Modifier.weight(1f))
+        StatCard(stringResource(R.string.dash_fees_received), inr(pays.sumOf { it.amount }), Modifier.weight(1f))
+        StatCard(stringResource(R.string.dash_fees_pending), inr(stats.sumOf { it.due }.coerceAtLeast(0.0)), Modifier.weight(1f))
     }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp)) {
-            Text("Fee received trend", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.dash_fee_trend_title), style = MaterialTheme.typography.titleMedium)
             TrendChart(pays)
         }
     }
 
     val birthdays = birthdaysToday(students)
     val upcoming = upcomingBirthdays(students).take(3)
+    val bdayBg = if (birthdays.isNotEmpty()) GoldContainer else MaterialTheme.colorScheme.surfaceContainerHighest
+    val bdayFg = if (birthdays.isNotEmpty()) OnGoldContainer else MaterialTheme.colorScheme.onSurface
     Card(
         Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = if (birthdays.isNotEmpty()) GoldContainer else MaterialTheme.colorScheme.surfaceContainerHighest
-        )
+        colors = CardDefaults.cardColors(containerColor = bdayBg)
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("🎂 Birthdays", style = MaterialTheme.typography.titleMedium)
-            if (birthdays.isEmpty()) Text("No birthdays today")
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Outlined.Cake, contentDescription = null, tint = bdayFg, modifier = Modifier.size(20.dp))
+                Text(stringResource(R.string.dash_birthdays_title), style = MaterialTheme.typography.titleMedium, color = bdayFg)
+            }
+            if (birthdays.isEmpty()) Text(stringResource(R.string.dash_no_birthdays_today), color = bdayFg)
             birthdays.forEach { (s, age) ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Avatar(s.name, 36.dp)
                     Spacer(Modifier.width(12.dp))
                     Column {
-                        Text(s.name, style = MaterialTheme.typography.titleSmall)
-                        Text("Turns $age today", style = MaterialTheme.typography.labelMedium)
+                        Text(s.name, style = MaterialTheme.typography.titleSmall, color = bdayFg)
+                        Text(stringResource(R.string.dash_turns_today, age), style = MaterialTheme.typography.labelMedium, color = bdayFg.copy(alpha = 0.8f))
                     }
                 }
             }
             if (upcoming.isNotEmpty()) {
                 HorizontalDivider()
-                Text("Coming up (next 7 days)", style = MaterialTheme.typography.labelMedium)
+                Text(stringResource(R.string.dash_upcoming_birthdays), style = MaterialTheme.typography.labelMedium, color = bdayFg.copy(alpha = 0.8f))
                 upcoming.forEach { (s, dateIso, age) ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Avatar(s.name, 32.dp)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(s.name, style = MaterialTheme.typography.titleSmall)
-                            Text("Turns $age", style = MaterialTheme.typography.labelMedium)
+                            Text(s.name, style = MaterialTheme.typography.titleSmall, color = bdayFg)
+                            Text(stringResource(R.string.dash_turns_age, age), style = MaterialTheme.typography.labelMedium, color = bdayFg.copy(alpha = 0.8f))
                         }
-                        Text(prettyDayMonth(dateIso), style = MaterialTheme.typography.titleSmall)
+                        Text(prettyDayMonth(dateIso), style = MaterialTheme.typography.titleSmall, color = bdayFg)
                     }
                 }
             } else {
-                Text("No upcoming birthdays in the next 7 days", style = MaterialTheme.typography.labelMedium)
+                Text(stringResource(R.string.dash_no_upcoming_birthdays), style = MaterialTheme.typography.labelMedium, color = bdayFg.copy(alpha = 0.8f))
             }
         }
     }
@@ -184,7 +273,11 @@ private fun ParentHome(
     }
     val s = students.find { it.id == user.studentId }
     if (s == null) {
-        Text("No student linked to this account.")
+        EmptyView(
+            icon = Icons.Outlined.PersonOff,
+            title = stringResource(R.string.dash_no_student_linked),
+            subtitle = stringResource(R.string.dash_no_student_linked_sub)
+        )
         return
     }
     val due = feeStat(s, pays).due.coerceAtLeast(0.0)
@@ -192,9 +285,9 @@ private fun ParentHome(
     val pct = if (mine.isEmpty()) "–" else "${mine.count { it.present } * 100 / mine.size}%"
     val pr = currentPresence(presence.find { it.id == s.id }, s.batchTime)
     val status = when {
-        pr?.exitAt != null -> "Left at ${clockText(pr.exitAt)}"
-        pr?.entryAt != null -> "In class since ${clockText(pr.entryAt)}"
-        else -> "Not arrived yet"
+        pr?.exitAt != null -> stringResource(R.string.presence_left_at, clockText(pr.exitAt))
+        pr?.entryAt != null -> stringResource(R.string.presence_in_class_since, clockText(pr.entryAt))
+        else -> stringResource(R.string.presence_not_arrived)
     }
     Card(
         Modifier.fillMaxWidth(),
@@ -204,23 +297,36 @@ private fun ParentHome(
     ) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Fees", style = MaterialTheme.typography.labelMedium)
-                Text(if (due > 0) "${inr(due)} pending" else "All fees paid", style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(R.string.dash_fees_label), style = MaterialTheme.typography.labelMedium)
+                Text(
+                    if (due > 0) stringResource(R.string.dash_amount_pending, inr(due)) else stringResource(R.string.dash_all_fees_paid),
+                    style = MaterialTheme.typography.titleLarge
+                )
             }
-            if (due > 0) Button(onClick = { go("fees") }) { Text("Pay now") }
+            if (due > 0) Button(onClick = { go("fees") }, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) {
+                Text(stringResource(R.string.dash_pay_now))
+            }
         }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ShortcutTile("📅", "Attendance", if (mine.isEmpty()) "No records yet" else "$pct • ${mine.count { !it.present }} absent", Modifier.weight(1f)) { go("attendance") }
-        ShortcutTile("🏫", "Entry / Exit", status, Modifier.weight(1f)) { go("presence") }
-        ShortcutTile("👤", "Profile", s.name, Modifier.weight(1f)) { go("profile") }
+        ShortcutTile(
+            Icons.Outlined.CalendarMonth,
+            stringResource(R.string.nav_attendance),
+            if (mine.isEmpty()) stringResource(R.string.dash_no_records_yet) else stringResource(R.string.dash_att_pct_absent, pct, mine.count { !it.present }),
+            Modifier.weight(1f)
+        ) { go("attendance") }
+        ShortcutTile(Icons.Outlined.MeetingRoom, stringResource(R.string.nav_presence), status, Modifier.weight(1f)) { go("presence") }
+        ShortcutTile(Icons.Outlined.Person, stringResource(R.string.dash_profile_tile), s.name, Modifier.weight(1f)) { go("profile") }
     }
     val chat = chats.find { it.id == s.id }
     if (chat != null && chat.unreadFor("PARENT")) {
-        Card(Modifier.fillMaxWidth().clickable { go("chat") }) {
-            Column(Modifier.padding(12.dp)) {
-                Text("💬 New message from teacher", style = MaterialTheme.typography.titleSmall)
-                Text(chat.lastText, maxLines = 2)
+        Card(Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).clickable(onClickLabel = stringResource(R.string.dash_open_msg_action)) { go("chat") }) {
+            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(Icons.AutoMirrored.Outlined.Chat, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Column {
+                    Text(stringResource(R.string.dash_new_msg_teacher), style = MaterialTheme.typography.titleSmall)
+                    Text(chat.lastText, maxLines = 2)
+                }
             }
         }
     }
@@ -236,10 +342,13 @@ private fun NewsCards(kids: List<Student>, anns: List<Announcement>, hw: List<Ho
         (a.audience == "ALL" || kids.any { a.visibleTo(it) }) &&
             (if (a.validUntil.isNotBlank()) a.validUntil >= today() else a.date >= sevenAgo)
     }?.let { a ->
-        Card(Modifier.fillMaxWidth().clickable { go("announcements") }) {
-            Column(Modifier.padding(12.dp)) {
-                Text("📢 ${a.title}", style = MaterialTheme.typography.titleSmall)
-                Text(prettyDate(a.date), style = MaterialTheme.typography.labelMedium)
+        Card(Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).clickable(onClickLabel = stringResource(R.string.dash_open_announcements_action)) { go("announcements") }) {
+            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(Icons.Outlined.Campaign, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Column {
+                    Text(a.title, style = MaterialTheme.typography.titleSmall)
+                    Text(prettyDate(a.date), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
     }
@@ -247,10 +356,13 @@ private fun NewsCards(kids: List<Student>, anns: List<Announcement>, hw: List<Ho
         it.studentId in ids && it.uploadedBy == "Teacher" &&
             (it.dueDate >= today() || it.date >= fourteenAgo)
     }?.let { h ->
-        Card(Modifier.fillMaxWidth().clickable { go("homework") }) {
-            Column(Modifier.padding(12.dp)) {
-                Text("${fileIcon(h.mime, h.fileName)} Latest homework: ${h.title}", style = MaterialTheme.typography.titleSmall)
-                if (h.dueDate.isNotBlank()) Text("Due ${prettyDate(h.dueDate)}", style = MaterialTheme.typography.labelMedium)
+        Card(Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).clickable(onClickLabel = stringResource(R.string.dash_open_homework_action)) { go("homework") }) {
+            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(fileIcon(h.mime, h.fileName), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Column {
+                    Text(stringResource(R.string.dash_latest_homework, h.title), style = MaterialTheme.typography.titleSmall)
+                    if (h.dueDate.isNotBlank()) Text(stringResource(R.string.dash_due_date, prettyDate(h.dueDate)), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
         }
     }
@@ -280,10 +392,15 @@ private fun AllKidsHome(
     ) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Fees (all children)", style = MaterialTheme.typography.labelMedium)
-                Text(if (due > 0) "${inr(due)} pending" else "All fees paid", style = MaterialTheme.typography.titleLarge)
+                Text(stringResource(R.string.dash_fees_all_children), style = MaterialTheme.typography.labelMedium)
+                Text(
+                    if (due > 0) stringResource(R.string.dash_amount_pending, inr(due)) else stringResource(R.string.dash_all_fees_paid),
+                    style = MaterialTheme.typography.titleLarge
+                )
             }
-            if (due > 0) Button(onClick = { go("fees") }) { Text("Pay now") }
+            if (due > 0) Button(onClick = { go("fees") }, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) {
+                Text(stringResource(R.string.dash_pay_now))
+            }
         }
     }
     kids.forEach { k ->
@@ -292,29 +409,32 @@ private fun AllKidsHome(
         val pct = if (mine.isEmpty()) "–" else "${mine.count { it.present } * 100 / mine.size}%"
         val pr = currentPresence(presence.find { it.id == k.id }, k.batchTime)
         val status = when {
-            pr?.exitAt != null -> "Left at ${clockText(pr.exitAt)}"
-            pr?.entryAt != null -> "In class since ${clockText(pr.entryAt)}"
-            else -> "Not arrived yet"
+            pr?.exitAt != null -> stringResource(R.string.presence_left_at, clockText(pr.exitAt))
+            pr?.entryAt != null -> stringResource(R.string.presence_in_class_since, clockText(pr.entryAt))
+            else -> stringResource(R.string.presence_not_arrived)
         }
-        Card(Modifier.fillMaxWidth().clickable { vm.selectChild(k.id) }) {
+        Card(Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).clickable(onClickLabel = stringResource(R.string.dash_switch_child_action, k.name)) { vm.selectChild(k.id) }) {
             Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Avatar(k.name, 48.dp)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(k.name, style = MaterialTheme.typography.titleMedium)
                     Text(status, style = MaterialTheme.typography.bodyMedium)
-                    Text("Attendance $pct", style = MaterialTheme.typography.labelMedium)
+                    Text(stringResource(R.string.dash_att_pct_only, pct), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (d > 0) StatusChip("Due ${inr(d)}", MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
-                else StatusChip("Paid", MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
+                if (d > 0) StatusChip(stringResource(R.string.status_due_amount, inr(d)), MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
+                else StatusChip(stringResource(R.string.status_paid), MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
             }
         }
     }
     chats.firstOrNull { it.unreadFor("PARENT") }?.let { c ->
-        Card(Modifier.fillMaxWidth().clickable { go("chat") }) {
-            Column(Modifier.padding(12.dp)) {
-                Text("💬 New message from teacher", style = MaterialTheme.typography.titleSmall)
-                Text("${kids.find { it.id == c.id }?.name ?: ""}: ${c.lastText}", maxLines = 2)
+        Card(Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).clickable(onClickLabel = stringResource(R.string.dash_open_msg_action)) { go("chat") }) {
+            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(Icons.AutoMirrored.Outlined.Chat, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Column {
+                    Text(stringResource(R.string.dash_new_msg_teacher), style = MaterialTheme.typography.titleSmall)
+                    Text("${kids.find { it.id == c.id }?.name ?: ""}: ${c.lastText}", maxLines = 2)
+                }
             }
         }
     }
@@ -325,6 +445,8 @@ private fun AllKidsHome(
 fun StudentList(vm: AppVM, onAdd: () -> Unit, onOpen: (String) -> Unit) {
     val students by vm.students.collectAsState()
     val pays by vm.payments.collectAsState()
+    val loaded by vm.loadedSections.collectAsState()
+    val errors by vm.sectionErrors.collectAsState()
     var q by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf("ALL") }
     val withFee = students.map { it to feeStat(it, pays) }
@@ -339,47 +461,84 @@ fun StudentList(vm: AppVM, onAdd: () -> Unit, onOpen: (String) -> Unit) {
         }
     }
 
+    val loading = vm.isLoading(loaded, errors, "students", "payments")
+    val err = vm.errorFor(errors, "students", "payments")
+
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.padding(16.dp)) {
-            OutlinedTextField(q, { q = it }, label = { Text("Search students") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(filter == "ALL", { filter = "ALL" }, label = { Text("All (${students.size})") })
-                FilterChip(filter == "DUE", { filter = "DUE" }, label = { Text("Due ($dueCount)") })
-                FilterChip(filter == "ACTIVE", { filter = "ACTIVE" }, label = { Text("Active ($activeCount)") })
-                FilterChip(filter == "ENDED", { filter = "ENDED" }, label = { Text("Ended (${students.size - activeCount})") })
-            }
-            if (students.isEmpty()) Text("No students yet. Tap + to add one.")
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(list, key = { it.first.id }) { (s, f) ->
-                    Card(Modifier.fillMaxWidth().clickable { onOpen(s.id) }) {
-                        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Avatar(s.name, 48.dp)
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(s.name, style = MaterialTheme.typography.titleMedium)
-                                val sub = listOfNotNull(
-                                    s.grade.takeIf { it.isNotBlank() }?.let { "Class $it" },
-                                    s.subjects.takeIf { it.isNotBlank() }
-                                ).joinToString(" • ")
-                                if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodyMedium)
-                                if (batchLabel(s.batchTime).isNotBlank()) Text("🕓 ${batchLabel(s.batchTime)}", style = MaterialTheme.typography.labelMedium)
-                            }
-                            when {
-                                !isActive(s) -> StatusChip("Ended", MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
-                                f.due > 0 -> StatusChip("Due ${inr(f.due)}", MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
-                                else -> StatusChip("Paid", MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
+        when {
+            loading && students.isEmpty() -> LoadingView(stringResource(R.string.students_loading))
+            err != null && students.isEmpty() -> ErrorView(err, onRetry = { vm.retrySync() })
+            else -> Column(Modifier.padding(16.dp)) {
+                if (err != null) {
+                    ErrorBanner(err, onRetry = { vm.retrySync() }, modifier = Modifier.padding(bottom = 8.dp))
+                }
+                OutlinedTextField(q, { q = it }, label = { Text(stringResource(R.string.students_search)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(filter == "ALL", { filter = "ALL" }, label = { Text(stringResource(R.string.students_filter_all, students.size)) }, modifier = Modifier.defaultMinSize(minHeight = 48.dp))
+                    FilterChip(filter == "DUE", { filter = "DUE" }, label = { Text(stringResource(R.string.students_filter_due, dueCount)) }, modifier = Modifier.defaultMinSize(minHeight = 48.dp))
+                    FilterChip(filter == "ACTIVE", { filter = "ACTIVE" }, label = { Text(stringResource(R.string.students_filter_active, activeCount)) }, modifier = Modifier.defaultMinSize(minHeight = 48.dp))
+                    FilterChip(filter == "ENDED", { filter = "ENDED" }, label = { Text(stringResource(R.string.students_filter_ended, students.size - activeCount)) }, modifier = Modifier.defaultMinSize(minHeight = 48.dp))
+                }
+                if (students.isEmpty()) {
+                    EmptyView(
+                        icon = Icons.Outlined.Group,
+                        title = stringResource(R.string.students_empty_title),
+                        subtitle = stringResource(R.string.students_empty_sub),
+                        actionLabel = stringResource(R.string.nav_add_student),
+                        onAction = onAdd
+                    )
+                } else if (list.isEmpty()) {
+                    EmptyView(
+                        icon = Icons.Outlined.SearchOff,
+                        title = stringResource(R.string.students_no_match_title),
+                        subtitle = stringResource(R.string.students_no_match_sub),
+                        actionLabel = stringResource(R.string.students_clear_filters),
+                        onAction = { q = ""; filter = "ALL" }
+                    )
+                }
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(list, key = { it.first.id }) { (s, f) ->
+                        val classText = s.grade.takeIf { it.isNotBlank() }?.let { stringResource(R.string.audience_class, it) }
+                        Card(
+                            Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clickable(onClickLabel = stringResource(R.string.students_edit_action, s.name)) { onOpen(s.id) }
+                        ) {
+                            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Avatar(s.name, 48.dp)
+                                Spacer(Modifier.width(12.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(s.name, style = MaterialTheme.typography.titleMedium)
+                                    val sub = listOfNotNull(
+                                        classText,
+                                        s.subjects.takeIf { it.isNotBlank() }
+                                    ).joinToString(" • ")
+                                    if (sub.isNotBlank()) Text(sub, style = MaterialTheme.typography.bodyMedium)
+                                    if (batchLabel(s.batchTime).isNotBlank()) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Icon(Icons.Outlined.Schedule, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(batchLabel(s.batchTime), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                }
+                                when {
+                                    !isActive(s) -> StatusChip(stringResource(R.string.status_ended), MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
+                                    f.due > 0 -> StatusChip(stringResource(R.string.status_due_amount, inr(f.due)), MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
+                                    else -> StatusChip(stringResource(R.string.status_paid), MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
+                                }
                             }
                         }
                     }
+                    item { Spacer(Modifier.height(72.dp)) }
                 }
-                item { Spacer(Modifier.height(72.dp)) }
             }
         }
         FloatingActionButton(
             onClick = onAdd,
             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp).testTag("add_student_fab")
         ) {
-            Icon(Icons.Default.Add, contentDescription = "Add student")
+            Icon(Icons.Default.Add, contentDescription = stringResource(R.string.nav_add_student))
         }
     }
 }
@@ -399,7 +558,31 @@ private fun FormSection(title: String, content: @Composable ColumnScope.() -> Un
 @Composable
 fun StudentForm(vm: AppVM, id: String?, done: () -> Unit) {
     val students by vm.students.collectAsState()
+    val loaded by vm.loadedSections.collectAsState()
+    val errors by vm.sectionErrors.collectAsState()
     val ex = students.find { it.id == id }
+
+    val ctx = LocalContext.current
+
+    if (id != null && ex == null) {
+        val loading = vm.isLoading(loaded, errors, "students")
+        val err = vm.errorFor(errors, "students")
+        when {
+            loading -> { LoadingView(stringResource(R.string.student_loading_one)); return }
+            err != null -> { ErrorView(err, onRetry = { vm.retrySync() }); return }
+            else -> {
+                EmptyView(
+                    icon = Icons.Outlined.PersonOff,
+                    title = stringResource(R.string.student_not_found_title),
+                    subtitle = stringResource(R.string.student_not_found_sub),
+                    actionLabel = stringResource(R.string.student_back_to_list),
+                    onAction = done
+                )
+                return
+            }
+        }
+    }
+
     var name by remember(id) { mutableStateOf(ex?.name ?: "") }
     var dob by remember(id) { mutableStateOf(ex?.dob ?: "") }
     var join by remember(id) { mutableStateOf(ex?.joinDate ?: today()) }
@@ -419,65 +602,71 @@ fun StudentForm(vm: AppVM, id: String?, done: () -> Unit) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        FormSection("Basic details") {
-            OutlinedTextField(name, { name = it }, label = { Text("Student name") }, modifier = fw, singleLine = true)
-            OutlinedTextField(grade, { grade = it }, label = { Text("Class / grade") }, modifier = fw, singleLine = true)
-            OutlinedTextField(subjects, { subjects = it }, label = { Text("Subjects") }, modifier = fw, singleLine = true)
-            DateField("Date of birth (optional)", dob, { dob = it }, allowClear = true)
+        FormSection(stringResource(R.string.student_section_basic)) {
+            OutlinedTextField(name, { name = it }, label = { Text(stringResource(R.string.student_name)) }, modifier = fw, singleLine = true)
+            OutlinedTextField(grade, { grade = it }, label = { Text(stringResource(R.string.student_grade)) }, modifier = fw, singleLine = true)
+            OutlinedTextField(subjects, { subjects = it }, label = { Text(stringResource(R.string.student_subjects)) }, modifier = fw, singleLine = true)
+            DateField(stringResource(R.string.student_dob_opt), dob, { dob = it }, allowClear = true)
         }
-        FormSection("Batch and dates") {
-            TimeField("Batch start time (optional)", batch, { batch = it })
-            Text("Entry / Exit status clears 1 hour before this time. If empty, it clears at midnight.", style = MaterialTheme.typography.labelMedium)
-            DateField("Joining date", join, { join = it })
-            DateField("Ending date", end, { end = it }, allowClear = true)
+        FormSection(stringResource(R.string.student_section_batch)) {
+            TimeField(stringResource(R.string.student_batch_time_opt), batch, { batch = it })
+            Text(stringResource(R.string.student_batch_hint), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            DateField(stringResource(R.string.student_joining_date), join, { join = it })
+            DateField(stringResource(R.string.student_ending_date), end, { end = it }, allowClear = true)
         }
-        FormSection("Fees") {
+        FormSection(stringResource(R.string.student_section_fees)) {
             OutlinedTextField(
-                fee, { fee = it }, label = { Text("Fee per month (₹)") }, modifier = fw, singleLine = true,
+                fee, { fee = it }, label = { Text(stringResource(R.string.student_fee_per_month)) }, modifier = fw, singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
             )
         }
-        FormSection("Parent / guardian") {
-            OutlinedTextField(guardian, { guardian = it }, label = { Text("Parent / guardian name") }, modifier = fw, singleLine = true)
+        FormSection(stringResource(R.string.student_section_guardian)) {
+            OutlinedTextField(guardian, { guardian = it }, label = { Text(stringResource(R.string.student_guardian_name)) }, modifier = fw, singleLine = true)
             OutlinedTextField(
-                phone, { phone = it }, label = { Text("Phone") }, modifier = fw, singleLine = true,
+                phone, { phone = it }, label = { Text(stringResource(R.string.student_phone)) }, modifier = fw, singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone)
             )
         }
-        FormSection("Notes") {
-            OutlinedTextField(notes, { notes = it }, label = { Text("Notes") }, modifier = fw, minLines = 2)
+        FormSection(stringResource(R.string.student_section_notes)) {
+            OutlinedTextField(notes, { notes = it }, label = { Text(stringResource(R.string.student_notes)) }, modifier = fw, minLines = 2)
         }
         if (ex != null) {
-            val ctx = LocalContext.current
-            FormSection("Parent code") {
+            FormSection(stringResource(R.string.student_section_code)) {
                 if (ex.parentCode.isBlank()) {
-                    Text("No code yet.")
-                    OutlinedButton(onClick = { vm.newParentCode(ex) }) { Text("Generate parent code") }
+                    Text(stringResource(R.string.student_no_code_yet))
+                    OutlinedButton(onClick = { vm.newParentCode(ex) }, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) {
+                        Text(stringResource(R.string.student_generate_code))
+                    }
                 } else {
                     Text(codeLabel(ex.parentCode), style = MaterialTheme.typography.headlineSmall)
-                    Text("Give this code to the parent. They choose Student / Parent after signing in and enter it.", style = MaterialTheme.typography.labelMedium)
+                    Text(stringResource(R.string.student_code_hint), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = {
-                            val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(
-                                Intent.EXTRA_TEXT,
-                                "Tuition Tracker: sign in with Google, choose Student / Parent and enter this code for ${ex.name}: ${codeLabel(ex.parentCode)}"
-                            )
-                            ctx.startActivity(Intent.createChooser(i, "Share code"))
-                        }) { Text("Share code") }
-                        OutlinedButton(onClick = { vm.newParentCode(ex) }) { Text("New code") }
+                        Button(
+                            onClick = {
+                                val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(
+                                    Intent.EXTRA_TEXT,
+                                    ctx.getString(R.string.student_share_code_text, ex.name, codeLabel(ex.parentCode))
+                                )
+                                ctx.startActivity(Intent.createChooser(i, ctx.getString(R.string.student_share_code_chooser)))
+                            },
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                        ) { Text(stringResource(R.string.student_share_code)) }
+                        OutlinedButton(onClick = { vm.newParentCode(ex) }, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) {
+                            Text(stringResource(R.string.student_new_code))
+                        }
                     }
                 }
             }
         }
         err?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Button(
-            modifier = fw.testTag("save_student_button"),
+            modifier = fw.defaultMinSize(minHeight = 48.dp).testTag("save_student_button"),
             onClick = {
                 val f = fee.toDoubleOrNull()
                 when {
-                    name.isBlank() -> err = "Enter the student's name"
-                    f == null -> err = "Enter a valid monthly fee"
-                    end.isNotBlank() && end < join -> err = "Ending date is before joining date"
+                    name.isBlank() -> err = ctx.getString(R.string.student_err_name)
+                    f == null -> err = ctx.getString(R.string.student_err_fee)
+                    end.isNotBlank() && end < join -> err = ctx.getString(R.string.student_err_end_date)
                     else -> {
                         vm.saveStudent(
                             Student(
@@ -500,16 +689,30 @@ fun StudentForm(vm: AppVM, id: String?, done: () -> Unit) {
                     }
                 }
             }
-        ) { Text("Save") }
-        if (ex != null) OutlinedButton(modifier = fw, onClick = { confirmDelete = true }) { Text("Delete student") }
+        ) { Text(stringResource(R.string.common_save)) }
+        if (ex != null) {
+            OutlinedButton(modifier = fw.defaultMinSize(minHeight = 48.dp), onClick = { confirmDelete = true }) {
+                Text(stringResource(R.string.student_delete))
+            }
+        }
     }
     if (confirmDelete && ex != null) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
-            title = { Text("Delete ${ex.name}?") },
-            text = { Text("This permanently removes the student's attendance, fee records and homework files.") },
-            confirmButton = { TextButton(onClick = { vm.deleteStudent(ex); confirmDelete = false; done() }) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } }
+            title = { Text(stringResource(R.string.student_delete_title, ex.name)) },
+            text = { Text(stringResource(R.string.student_delete_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = { vm.deleteStudent(ex); confirmDelete = false; done() },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) { Text(stringResource(R.string.common_delete)) }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { confirmDelete = false },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) { Text(stringResource(R.string.common_cancel)) }
+            }
         )
     }
 }
@@ -519,98 +722,152 @@ fun Profile(vm: AppVM, user: User) {
     val students by vm.students.collectAsState()
     val pays by vm.payments.collectAsState()
     val att by vm.attendance.collectAsState()
+    val loaded by vm.loadedSections.collectAsState()
+    val errors by vm.sectionErrors.collectAsState()
     var showEdit by remember { mutableStateOf(false) }
+
+    val loading = vm.isLoading(loaded, errors, "students", "payments", "attendance")
+    val err = vm.errorFor(errors, "students", "payments", "attendance")
+
+    val ctx = LocalContext.current
+
+    if (loading && students.isEmpty()) {
+        LoadingView(stringResource(R.string.profile_loading))
+        return
+    }
+    if (err != null && students.isEmpty()) {
+        ErrorView(err, onRetry = { vm.retrySync() })
+        return
+    }
 
     if (user.allKids) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (err != null) ErrorBanner(err, onRetry = { vm.retrySync() })
             ChildPicker(vm, user, students)
-            Text("Select a child above to view their profile.")
+            EmptyView(
+                icon = Icons.Outlined.Person,
+                title = stringResource(R.string.profile_choose_child_title),
+                subtitle = stringResource(R.string.profile_choose_child_sub)
+            )
         }
         return
     }
     val s = students.find { it.id == user.studentId }
     if (s == null) {
-        Text("No student linked to this account.", Modifier.padding(16.dp))
+        EmptyView(
+            icon = Icons.Outlined.PersonOff,
+            title = stringResource(R.string.dash_no_student_linked),
+            subtitle = stringResource(R.string.dash_no_student_linked_sub)
+        )
         return
     }
     val due = feeStat(s, pays).due.coerceAtLeast(0.0)
     val mine = att.filter { it.studentId == s.id }
     val pct = if (mine.isEmpty()) "–" else "${mine.count { it.present } * 100 / mine.size}%"
     val initials = s.name.trim().split(" ").filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }
-    val sub = listOfNotNull(s.grade.takeIf { it.isNotBlank() }?.let { "Class $it" }, s.subjects.takeIf { it.isNotBlank() }).joinToString(" • ")
+    val classText = s.grade.takeIf { it.isNotBlank() }?.let { stringResource(R.string.audience_class, it) }
+    val sub = listOfNotNull(classText, s.subjects.takeIf { it.isNotBlank() }).joinToString(" • ")
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        if (err != null) ErrorBanner(err, onRetry = { vm.retrySync() })
         if (user.children().size > 1) ChildPicker(vm, user, students)
         Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(64.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.size(64.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary).clearAndSetSemantics {},
+                    contentAlignment = Alignment.Center
+                ) {
                     Text(initials, color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.headlineSmall)
                 }
                 Spacer(Modifier.width(16.dp))
                 Column {
                     Text(s.name, style = MaterialTheme.typography.headlineSmall)
                     if (sub.isNotBlank()) Text(sub)
-                    if (batchLabel(s.batchTime).isNotBlank()) Text("🕓 Batch ${batchLabel(s.batchTime)}", style = MaterialTheme.typography.labelLarge)
+                    if (batchLabel(s.batchTime).isNotBlank()) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(Icons.Outlined.Schedule, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Text(stringResource(R.string.audience_batch, batchLabel(s.batchTime)), style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
                 }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            QuickStat("Fee / month", inr(s.monthlyFee), Modifier.weight(1f))
-            QuickStat("Pending", inr(due), Modifier.weight(1f), warn = due > 0)
+            QuickStat(stringResource(R.string.profile_fee_month), inr(s.monthlyFee), Modifier.weight(1f))
+            QuickStat(stringResource(R.string.profile_pending), inr(due), Modifier.weight(1f), warn = due > 0)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            QuickStat("Attendance", pct, Modifier.weight(1f))
-            QuickStat("Joined", prettyDate(s.joinDate), Modifier.weight(1f))
+            QuickStat(stringResource(R.string.profile_attendance), pct, Modifier.weight(1f))
+            QuickStat(stringResource(R.string.profile_joined), prettyDate(s.joinDate), Modifier.weight(1f))
         }
         InfoSection(
-            "Class details",
+            stringResource(R.string.profile_class_details),
             listOf(
-                Triple("🎓", "Class", s.grade),
-                Triple("📚", "Subjects", s.subjects),
-                Triple("🕓", "Batch time", batchLabel(s.batchTime)),
-                Triple("🏁", "Ends on", s.endDate?.let { prettyDate(it) } ?: "")
+                Triple(Icons.Outlined.School, stringResource(R.string.profile_class), s.grade),
+                Triple(Icons.Outlined.MenuBook, stringResource(R.string.profile_subjects), s.subjects),
+                Triple(Icons.Outlined.Schedule, stringResource(R.string.profile_batch_time), batchLabel(s.batchTime)),
+                Triple(Icons.Outlined.EventBusy, stringResource(R.string.profile_ends_on), s.endDate?.let { prettyDate(it) } ?: "")
             )
         )
         Card(Modifier.fillMaxWidth()) {
             Row(Modifier.padding(start = 16.dp, top = 4.dp, bottom = 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("📞", fontSize = 20.sp, modifier = Modifier.width(36.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(s.guardianName.ifBlank { "Parent / guardian" }, style = MaterialTheme.typography.labelMedium)
-                    Text(s.phone.ifBlank { "No phone number added" })
+                Box(Modifier.width(36.dp), contentAlignment = Alignment.CenterStart) {
+                    Icon(Icons.Outlined.Phone, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 }
-                TextButton(onClick = { showEdit = true }) { Text("Edit") }
+                Column(Modifier.weight(1f)) {
+                    Text(s.guardianName.ifBlank { stringResource(R.string.student_section_guardian) }, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(s.phone.ifBlank { stringResource(R.string.profile_no_phone) })
+                }
+                TextButton(
+                    onClick = { showEdit = true },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) { Text(stringResource(R.string.common_edit)) }
             }
         }
-        InfoSection("More", listOf(Triple("🎂", "Date of birth", if (s.dob.isBlank()) "" else prettyDate(s.dob)), Triple("📝", "Notes", s.notes)))
-        Text("Other details are view only. Contact the teacher to change them.", style = MaterialTheme.typography.labelMedium)
+        InfoSection(
+            stringResource(R.string.profile_more),
+            listOf(
+                Triple(Icons.Outlined.Cake, stringResource(R.string.profile_dob), if (s.dob.isBlank()) "" else prettyDate(s.dob)),
+                Triple(Icons.Outlined.Notes, stringResource(R.string.student_notes), s.notes)
+            )
+        )
+        Text(stringResource(R.string.profile_view_only_hint), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (showEdit) {
         var name by remember { mutableStateOf(s.guardianName) }
         var phone by remember { mutableStateOf(s.phone) }
-        var err by remember { mutableStateOf<String?>(null) }
+        var errMsg by remember { mutableStateOf<String?>(null) }
         AlertDialog(
             onDismissRequest = { showEdit = false },
-            title = { Text("Edit contact details") },
+            title = { Text(stringResource(R.string.profile_edit_contact_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(name, { name = it }, label = { Text("Parent / guardian name") }, singleLine = true)
-                    OutlinedTextField(phone, { phone = it }, label = { Text("Phone number") }, singleLine = true)
-                    err?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    OutlinedTextField(name, { name = it }, label = { Text(stringResource(R.string.student_guardian_name)) }, singleLine = true)
+                    OutlinedTextField(phone, { phone = it }, label = { Text(stringResource(R.string.profile_phone_number)) }, singleLine = true)
+                    errMsg?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    when {
-                        name.isBlank() -> err = "Enter a name"
-                        phone.count { it.isDigit() } !in 10..15 -> err = "Enter a valid phone number"
-                        else -> { vm.updateContact(s.id, name, phone); showEdit = false }
-                    }
-                }) { Text("Save") }
+                TextButton(
+                    onClick = {
+                        when {
+                            name.isBlank() -> errMsg = ctx.getString(R.string.profile_err_name)
+                            phone.count { it.isDigit() } !in 10..15 -> errMsg = ctx.getString(R.string.profile_err_phone)
+                            else -> { vm.updateContact(s.id, name, phone); showEdit = false }
+                        }
+                    },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) { Text(stringResource(R.string.common_save)) }
             },
-            dismissButton = { TextButton(onClick = { showEdit = false }) { Text("Cancel") } }
+            dismissButton = {
+                TextButton(
+                    onClick = { showEdit = false },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) { Text(stringResource(R.string.common_cancel)) }
+            }
         )
     }
 }
@@ -631,7 +888,7 @@ private fun QuickStat(label: String, value: String, modifier: Modifier, warn: Bo
 }
 
 @Composable
-private fun InfoSection(title: String, rows: List<Triple<String, String, String>>) {
+private fun InfoSection(title: String, rows: List<Triple<ImageVector, String, String>>) {
     val shown = rows.filter { it.third.isNotBlank() }
     if (shown.isEmpty()) return
     Card(Modifier.fillMaxWidth()) {
@@ -640,9 +897,11 @@ private fun InfoSection(title: String, rows: List<Triple<String, String, String>
             shown.forEachIndexed { i, (icon, label, value) ->
                 if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(icon, fontSize = 20.sp, modifier = Modifier.width(36.dp))
+                    Box(Modifier.width(36.dp), contentAlignment = Alignment.CenterStart) {
+                        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    }
                     Column {
-                        Text(label, style = MaterialTheme.typography.labelMedium)
+                        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(value)
                     }
                 }
@@ -658,16 +917,23 @@ fun ChildPicker(vm: AppVM, user: User, students: List<Student>, allowAll: Boolea
     val kids = students.filter { it.id in user.children() }
     if (kids.size <= 1 && !showAddWhenSingle) return
     if (kids.size <= 1) {
-        TextButton(onClick = { showAdd = true }) { Text("+ Add another child") }
+        TextButton(onClick = { showAdd = true }, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) {
+            Text(stringResource(R.string.child_add_another))
+        }
     } else {
-        val label = if (user.allKids) "All children" else kids.find { it.id == user.studentId }?.name ?: "Select a child"
+        val allLabel = stringResource(R.string.child_all)
+        val selectLabel = stringResource(R.string.child_select)
+        val label = if (user.allKids) allLabel else kids.find { it.id == user.studentId }?.name ?: selectLabel
         Box {
-            OutlinedButton(onClick = { isOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Child: $label") }
+            OutlinedButton(
+                onClick = { isOpen = true },
+                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
+            ) { Text(stringResource(R.string.child_label, label)) }
             DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) {
-                if (allowAll) DropdownMenuItem(text = { Text("All children") }, onClick = { vm.selectChild(null); isOpen = false })
+                if (allowAll) DropdownMenuItem(text = { Text(allLabel) }, onClick = { vm.selectChild(null); isOpen = false })
                 kids.forEach { k -> DropdownMenuItem(text = { Text(k.name) }, onClick = { vm.selectChild(k.id); isOpen = false }) }
                 HorizontalDivider()
-                DropdownMenuItem(text = { Text("+ Add child") }, onClick = { isOpen = false; showAdd = true })
+                DropdownMenuItem(text = { Text(stringResource(R.string.child_add_menu)) }, onClick = { isOpen = false; showAdd = true })
             }
         }
     }
@@ -677,21 +943,30 @@ fun ChildPicker(vm: AppVM, user: User, students: List<Student>, allowAll: Boolea
         var busy by remember { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { showAdd = false },
-            title = { Text("Add another child") },
+            title = { Text(stringResource(R.string.child_add_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Enter the parent code the teacher gave you for your other child.")
-                    OutlinedTextField(code, { code = it; err = null }, label = { Text("Parent code") }, singleLine = true)
+                    Text(stringResource(R.string.child_add_desc))
+                    OutlinedTextField(code, { code = it; err = null }, label = { Text(stringResource(R.string.child_parent_code)) }, singleLine = true)
                     err?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
             },
             confirmButton = {
-                TextButton(enabled = !busy, onClick = {
-                    busy = true
-                    vm.addChild(code) { e -> busy = false; if (e == null) showAdd = false else err = e }
-                }) { Text("Add") }
+                TextButton(
+                    enabled = !busy,
+                    onClick = {
+                        busy = true
+                        vm.addChild(code) { e -> busy = false; if (e == null) showAdd = false else err = e }
+                    },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) { Text(stringResource(R.string.common_add)) }
             },
-            dismissButton = { TextButton(onClick = { showAdd = false }) { Text("Cancel") } }
+            dismissButton = {
+                TextButton(
+                    onClick = { showAdd = false },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) { Text(stringResource(R.string.common_cancel)) }
+            }
         )
     }
 }
@@ -703,16 +978,31 @@ fun AttendanceScreen(vm: AppVM, user: User) {
     val teacher = user.role == "TEACHER"
     val students by vm.students.collectAsState()
     val att by vm.attendance.collectAsState()
-    var tab by remember { mutableStateOf(0) }
+    val loaded by vm.loadedSections.collectAsState()
+    val errors by vm.sectionErrors.collectAsState()
+    var tab by remember { mutableIntStateOf(0) }
+
+    val loading = vm.isLoading(loaded, errors, "students", "attendance")
+    val err = vm.errorFor(errors, "students", "attendance")
+
+    if (loading && students.isEmpty() && att.isEmpty()) {
+        LoadingView(stringResource(R.string.att_loading))
+        return
+    }
+    if (err != null && students.isEmpty() && att.isEmpty()) {
+        ErrorView(err, onRetry = { vm.retrySync() })
+        return
+    }
 
     Column(Modifier.fillMaxSize()) {
+        if (err != null) ErrorBanner(err, onRetry = { vm.retrySync() }, modifier = Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp))
         if (teacher) {
             PrimaryTabRow(selectedTabIndex = tab) {
-                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Mark day") })
-                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("History") })
+                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(stringResource(R.string.att_tab_mark)) })
+                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text(stringResource(R.string.att_tab_history)) })
             }
         }
-        if (teacher && tab == 0) MarkDay(vm, students, att) else AttendanceHistory(students, att, user)
+        if (teacher && tab == 0) MarkDay(vm, students, att) else AttendanceHistory(vm, students, att, user)
     }
 }
 
@@ -720,6 +1010,9 @@ fun AttendanceScreen(vm: AppVM, user: User) {
 private fun MarkDay(vm: AppVM, students: List<Student>, att: List<Attendance>) {
     var date by remember { mutableStateOf(today()) }
     var batch by remember { mutableStateOf<String?>(null) }
+    val loadingHist by vm.loadingAttendanceHistory.collectAsState()
+    val histErr by vm.attendanceHistoryError.collectAsState()
+    LaunchedEffect(date) { vm.loadAttendanceDate(date) }
     val onDay = students.filter { isActive(it, date) }
     val batches = onDay.map { it.batchTime }.filter { it.isNotBlank() }.distinct().sorted()
     val list = onDay.filter { batch == null || it.batchTime == batch }
@@ -727,44 +1020,69 @@ private fun MarkDay(vm: AppVM, students: List<Student>, att: List<Attendance>) {
     val absent = list.count { s -> att.any { it.studentId == s.id && it.date == date && !it.present } }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { DateField("Date", date, { date = it }) }
+        item { DateField(stringResource(R.string.att_date_label), date, { date = it }) }
+        if (loadingHist) {
+            item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
+        }
+        if (histErr != null) {
+            item { ErrorBanner(histErr.orEmpty(), onRetry = { vm.loadAttendanceDate(date) }) }
+        }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatCard("Present", present.toString(), Modifier.weight(1f))
-                StatCard("Absent", absent.toString(), Modifier.weight(1f))
-                StatCard("Not marked", (list.size - present - absent).toString(), Modifier.weight(1f))
+                StatCard(stringResource(R.string.att_present), present.toString(), Modifier.weight(1f))
+                StatCard(stringResource(R.string.att_absent), absent.toString(), Modifier.weight(1f))
+                StatCard(stringResource(R.string.att_not_marked), (list.size - present - absent).toString(), Modifier.weight(1f))
             }
         }
         if (batches.size > 1) item {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(batch == null, { batch = null }, label = { Text("All batches") })
-                batches.forEach { b -> FilterChip(batch == b, { batch = b }, label = { Text(batchLabel(b)) }) }
+                FilterChip(batch == null, { batch = null }, label = { Text(stringResource(R.string.att_all_batches)) }, modifier = Modifier.defaultMinSize(minHeight = 48.dp))
+                batches.forEach { b ->
+                    FilterChip(batch == b, { batch = b }, label = { Text(batchLabel(b)) }, modifier = Modifier.defaultMinSize(minHeight = 48.dp))
+                }
             }
         }
         item {
-            Button(onClick = { vm.markAllPresent(list.map { it.id }, date) }, enabled = list.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
-                Text("Mark all present")
+            Button(
+                onClick = { vm.markAllPresent(list.map { it.id }, date) },
+                enabled = list.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
+            ) {
+                Text(stringResource(R.string.att_mark_all_present))
             }
         }
-        if (list.isEmpty()) item { Text("No active students on this date.") }
+        if (list.isEmpty()) item {
+            EmptyView(
+                icon = Icons.Outlined.CalendarMonth,
+                title = stringResource(R.string.att_no_active_title),
+                subtitle = stringResource(R.string.att_no_active_sub)
+            )
+        }
         items(list, key = { it.id }) { s ->
             val rec = att.find { it.studentId == s.id && it.date == date }
             Card(Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(s.name, style = MaterialTheme.typography.titleMedium)
-                        if (batchLabel(s.batchTime).isNotBlank()) Text("🕓 ${batchLabel(s.batchTime)}", style = MaterialTheme.typography.labelMedium)
+                        if (batchLabel(s.batchTime).isNotBlank()) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Icon(Icons.Outlined.Schedule, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(batchLabel(s.batchTime), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                     }
                     FilterChip(
                         selected = rec?.present == true,
                         onClick = { vm.setAttendance(s.id, date, if (rec?.present == true) null else true) },
-                        label = { Text("Present") }
+                        label = { Text(stringResource(R.string.att_present)) },
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                     )
                     Spacer(Modifier.width(8.dp))
                     FilterChip(
                         selected = rec?.present == false,
                         onClick = { vm.setAttendance(s.id, date, if (rec?.present == false) null else false) },
-                        label = { Text("Absent") }
+                        label = { Text(stringResource(R.string.att_absent)) },
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                     )
                 }
             }
@@ -773,35 +1091,67 @@ private fun MarkDay(vm: AppVM, students: List<Student>, att: List<Attendance>) {
 }
 
 @Composable
-private fun AttendanceHistory(students: List<Student>, att: List<Attendance>, user: User) {
+private fun AttendanceHistory(vm: AppVM, students: List<Student>, att: List<Attendance>, user: User) {
     val teacher = user.role == "TEACHER" || user.allKids
     var sel by remember { mutableStateOf<String?>(null) }
     val currentMonth = remember { YearMonthKey.now() }
     var month by remember { mutableStateOf(currentMonth) }
+    val loadingHist by vm.loadingAttendanceHistory.collectAsState()
+    val histErr by vm.attendanceHistoryError.collectAsState()
     val sid = if (teacher) (sel ?: students.firstOrNull()?.id) else user.studentId
+    if (sid == null) {
+        EmptyView(
+            icon = Icons.Outlined.CalendarMonth,
+            title = stringResource(R.string.att_no_student_title),
+            subtitle = stringResource(R.string.att_no_student_sub)
+        )
+        return
+    }
+    LaunchedEffect(sid, month) { vm.loadAttendanceMonth(sid, month) }
     val recs = att.filter { it.studentId == sid }
     val byDate = recs.associateBy { it.date }
     val monthRecs = recs.filter { it.date.startsWith(month.toString()) }
     val present = monthRecs.count { it.present }
     val total = monthRecs.size
     val pct = if (total == 0) 0f else present.toFloat() / total
-    val overall = if (recs.isEmpty()) "–" else "${recs.count { it.present } * 100 / recs.size}%"
+    val recentRecs = recs.filter { it.date >= vm.attendanceWindowCutoff }
+    val recentSummary = if (recentRecs.isEmpty()) "–" else "${recentRecs.count { it.present } * 100 / recentRecs.size}%"
     val offset = month.firstDayOfWeekOffset()
     val days = month.lengthOfMonth()
     val weeks = (offset + days + 6) / 7
-    val green = Color(0xFF2E9E5B)
+    val success = SuccessColor
+    val onSuccess = OnSuccessColor
+    val presentLabel = stringResource(R.string.att_present)
+    val absentLabel = stringResource(R.string.att_absent)
+    val notMarkedLabel = stringResource(R.string.att_not_marked)
+    val weekdays = listOf(
+        stringResource(R.string.att_weekday_sun),
+        stringResource(R.string.att_weekday_mon),
+        stringResource(R.string.att_weekday_tue),
+        stringResource(R.string.att_weekday_wed),
+        stringResource(R.string.att_weekday_thu),
+        stringResource(R.string.att_weekday_fri),
+        stringResource(R.string.att_weekday_sat)
+    )
+    val ringDesc = stringResource(R.string.att_ring_desc, (pct * 100).toInt())
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (teacher) item { StudentPicker(students, sid, false) { sel = it } }
+        if (loadingHist) {
+            item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
+        }
+        if (histErr != null) {
+            item { ErrorBanner(histErr.orEmpty(), onRetry = { vm.loadAttendanceMonth(sid, month) }) }
+        }
         item {
             Card(Modifier.fillMaxWidth()) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(
                             progress = { pct },
-                            modifier = Modifier.size(72.dp),
+                            modifier = Modifier.size(72.dp).semantics { contentDescription = ringDesc },
                             strokeWidth = 8.dp,
-                            color = green,
+                            color = success,
                             trackColor = MaterialTheme.colorScheme.surfaceVariant
                         )
                         Text("${(pct * 100).toInt()}%", style = MaterialTheme.typography.titleMedium)
@@ -809,23 +1159,36 @@ private fun AttendanceHistory(students: List<Student>, att: List<Attendance>, us
                     Spacer(Modifier.width(16.dp))
                     Column {
                         Text("${month.fullMonthName()} ${month.year}", style = MaterialTheme.typography.titleMedium)
-                        Text("Present $present • Absent ${total - present} • Marked $total")
-                        Text("Overall attendance $overall", style = MaterialTheme.typography.labelMedium)
+                        Text(stringResource(R.string.att_month_summary, present, total - present, total))
+                        Text(stringResource(R.string.att_last_60_days, recentSummary), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
         }
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { month = month.minusMonths(1) }) { Text("‹ Previous") }
+                TextButton(
+                    onClick = { month = month.minusMonths(1) },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text(stringResource(R.string.att_previous))
+                }
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = { month = month.plusMonths(1) }, enabled = month.isBefore(currentMonth)) { Text("Next ›") }
+                TextButton(
+                    onClick = { month = month.plusMonths(1) },
+                    enabled = month.isBefore(currentMonth),
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) {
+                    Text(stringResource(R.string.att_next))
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, modifier = Modifier.size(18.dp))
+                }
             }
         }
         item {
             Row(Modifier.fillMaxWidth()) {
-                listOf("S", "M", "T", "W", "T", "F", "S").forEach {
-                    Text(it, Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium)
+                weekdays.forEach {
+                    Text(it, Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -837,15 +1200,29 @@ private fun AttendanceHistory(students: List<Student>, att: List<Attendance>, us
                         if (day in 1..days) {
                             val ds = month.isoDay(day)
                             val r = byDate[ds]
+                            val stateLabel = when {
+                                r?.present == true -> presentLabel
+                                r != null -> absentLabel
+                                else -> notMarkedLabel
+                            }
                             val bg = when {
-                                r?.present == true -> green
+                                r?.present == true -> success
                                 r != null -> MaterialTheme.colorScheme.error
                                 else -> Color.Transparent
                             }
+                            val fg = when {
+                                r?.present == true -> onSuccess
+                                r != null -> MaterialTheme.colorScheme.onError
+                                else -> MaterialTheme.colorScheme.onSurface
+                            }
+                            val cellDesc = stringResource(R.string.att_day_cell_desc, month.fullMonthName(), day, stateLabel)
                             var m = Modifier.fillMaxSize().clip(CircleShape).background(bg)
                             if (ds == today()) m = m.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape)
-                            Box(m, contentAlignment = Alignment.Center) {
-                                Text("$day", color = if (r != null) Color.White else MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium)
+                            Box(
+                                m.semantics { contentDescription = cellDesc },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("$day", color = fg, style = MaterialTheme.typography.bodyMedium)
                             }
                         }
                     }
@@ -853,11 +1230,19 @@ private fun AttendanceHistory(students: List<Student>, att: List<Attendance>, us
             }
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text("🟢 Present", style = MaterialTheme.typography.labelMedium)
-                Text("🔴 Absent", style = MaterialTheme.typography.labelMedium)
-                Text("⚪ Not marked", style = MaterialTheme.typography.labelMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                LegendDot(success, presentLabel)
+                LegendDot(MaterialTheme.colorScheme.error, absentLabel)
+                LegendDot(MaterialTheme.colorScheme.outlineVariant, notMarkedLabel)
             }
         }
+    }
+}
+
+@Composable
+private fun LegendDot(color: Color, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.size(10.dp).clip(CircleShape).background(color))
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

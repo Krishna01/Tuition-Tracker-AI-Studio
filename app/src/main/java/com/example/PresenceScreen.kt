@@ -7,13 +7,19 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material.icons.outlined.PersonOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import android.content.Context
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.google.firebase.Timestamp
@@ -24,15 +30,15 @@ import java.util.Locale
 private fun timeText(t: Timestamp): String =
     SimpleDateFormat("h:mm a", Locale.getDefault()).format(t.toDate())
 
-private fun Presence?.statusText(batch: String): String {
+private fun Presence?.statusText(ctx: Context, batch: String): String {
     val p = currentPresence(this, batch)
     val entry = p?.entryAt
     val exit = p?.exitAt
     return when {
-        exit != null && entry != null -> "Entered ${timeText(entry)} • Left ${timeText(exit)}"
-        exit != null -> "Left ${timeText(exit)}"
-        entry != null -> "In class since ${timeText(entry)}"
-        else -> "Not arrived yet"
+        exit != null && entry != null -> ctx.getString(R.string.presence_entered_left, timeText(entry), timeText(exit))
+        exit != null -> ctx.getString(R.string.presence_left_time, timeText(exit))
+        entry != null -> ctx.getString(R.string.presence_in_class_since, timeText(entry))
+        else -> ctx.getString(R.string.presence_not_arrived)
     }
 }
 
@@ -40,12 +46,31 @@ private fun Presence?.statusText(batch: String): String {
 fun PresenceScreen(vm: AppVM, user: User) {
     val students by vm.students.collectAsState()
     val presence by vm.presence.collectAsState()
+    val ctx = LocalContext.current
+    val loaded by vm.loadedSections.collectAsState()
+    val errors by vm.sectionErrors.collectAsState()
     var confirmReset by remember { mutableStateOf(false) }
+
+    val loading = vm.isLoading(loaded, errors, "students", "presence")
+    val err = vm.errorFor(errors, "students", "presence")
+
+    if (loading && students.isEmpty()) {
+        LoadingView(stringResource(R.string.presence_loading))
+        return
+    }
+    if (err != null && students.isEmpty()) {
+        ErrorView(err, onRetry = { vm.retrySync() })
+        return
+    }
 
     if (user.role != "TEACHER") {
         val kids = if (user.allKids) students.filter { it.id in user.children() } else listOfNotNull(students.find { it.id == user.studentId })
         if (kids.isEmpty()) {
-            Text("No student linked to this account.", Modifier.padding(16.dp))
+            EmptyView(
+                icon = Icons.Outlined.PersonOff,
+                title = stringResource(R.string.dash_no_student_linked),
+                subtitle = stringResource(R.string.presence_no_student_sub)
+            )
             return
         }
         Column(
@@ -53,39 +78,66 @@ fun PresenceScreen(vm: AppVM, user: User) {
             verticalArrangement = Arrangement.spacedBy(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            if (err != null) ErrorBanner(err, onRetry = { vm.retrySync() })
             if (user.children().size > 1) ChildPicker(vm, user, students)
             kids.forEach { s -> PresenceBig(s, presence) }
             Text(
-                "This may not be accurate. The teacher updates it when time allows during class.",
+                stringResource(R.string.presence_parent_disclaimer),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
             Text(
-                "Updates when the teacher marks entry or exit. It clears automatically 1 hour before the batch time.",
+                stringResource(R.string.presence_parent_hint),
                 style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
         }
         return
     }
 
+    val active = students.filter { isActive(it) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (err != null) item { ErrorBanner(err, onRetry = { vm.retrySync() }) }
         item {
-            Text("Tap Entry when a student arrives and Exit when they leave. Parents are notified. The status clears automatically 1 hour before the student's batch time.")
+            Text(
+                stringResource(R.string.presence_teacher_hint),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
-        item { OutlinedButton(onClick = { confirmReset = true }, modifier = Modifier.fillMaxWidth()) { Text("Reset today") } }
-        if (students.none { isActive(it) }) item { Text("No active students.") }
-        items(students.filter { isActive(it) }, key = { it.id }) { s ->
+        item {
+            OutlinedButton(
+                onClick = { confirmReset = true },
+                enabled = presence.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
+            ) { Text(stringResource(R.string.presence_reset_today)) }
+        }
+        if (active.isEmpty()) item {
+            EmptyView(
+                icon = Icons.Outlined.Group,
+                title = stringResource(R.string.presence_no_active_title),
+                subtitle = stringResource(R.string.presence_no_active_sub)
+            )
+        }
+        items(active, key = { it.id }) { s ->
             val p = currentPresence(presence.find { it.id == s.id }, s.batchTime)
             val inClass = p?.entryAt != null && p.exitAt == null
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(s.name, style = MaterialTheme.typography.titleMedium)
-                    Text(presence.find { it.id == s.id }.statusText(s.batchTime))
+                    Text(presence.find { it.id == s.id }.statusText(ctx, s.batchTime), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { vm.markEntry(s.id) }, enabled = !inClass) { Text("Entry") }
-                        OutlinedButton(onClick = { vm.markExit(s.id) }, enabled = inClass) { Text("Exit") }
+                        Button(
+                            onClick = { vm.markEntry(s.id) },
+                            enabled = !inClass,
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                        ) { Text(stringResource(R.string.presence_entry)) }
+                        OutlinedButton(
+                            onClick = { vm.markExit(s.id) },
+                            enabled = inClass,
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                        ) { Text(stringResource(R.string.presence_exit)) }
                     }
                 }
             }
@@ -94,10 +146,20 @@ fun PresenceScreen(vm: AppVM, user: User) {
     if (confirmReset) {
         AlertDialog(
             onDismissRequest = { confirmReset = false },
-            title = { Text("Reset today?") },
-            text = { Text("This clears today's entry and exit for all students.") },
-            confirmButton = { TextButton(onClick = { vm.resetPresence(); confirmReset = false }) { Text("Reset") } },
-            dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("Cancel") } }
+            title = { Text(stringResource(R.string.presence_reset_title)) },
+            text = { Text(stringResource(R.string.presence_reset_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = { vm.resetPresence(); confirmReset = false },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) { Text(stringResource(R.string.common_reset)) }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { confirmReset = false },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) { Text(stringResource(R.string.common_cancel)) }
+            }
         )
     }
 }
@@ -113,9 +175,9 @@ private fun PresenceBig(s: Student, presence: List<Presence>) {
         else -> R.drawable.ic_waiting
     }
     val headline = when {
-        exit != null -> "Left class"
-        entry != null -> "In class"
-        else -> "Not arrived yet"
+        exit != null -> stringResource(R.string.presence_left_class)
+        entry != null -> stringResource(R.string.presence_in_class)
+        else -> stringResource(R.string.presence_not_arrived)
     }
     val bg = when {
         exit != null -> MaterialTheme.colorScheme.secondaryContainer
@@ -123,8 +185,10 @@ private fun PresenceBig(s: Student, presence: List<Presence>) {
         else -> MaterialTheme.colorScheme.surfaceContainerHighest
     }
     val circle = if (entry != null && exit == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+    val iconTint = if (entry != null && exit == null) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.surface
     Text(s.name, style = MaterialTheme.typography.headlineSmall)
-    Text(SimpleDateFormat("EEEE, d MMM", Locale.getDefault()).format(Date()), style = MaterialTheme.typography.titleMedium)
+    val locale = LocalLocale.current.platformLocale
+    Text(SimpleDateFormat("EEEE, d MMM", locale).format(Date()), style = MaterialTheme.typography.titleMedium)
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = bg)) {
         Column(
             Modifier.fillMaxWidth().padding(24.dp),
@@ -132,11 +196,11 @@ private fun PresenceBig(s: Student, presence: List<Presence>) {
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Box(Modifier.size(88.dp).clip(CircleShape).background(circle), contentAlignment = Alignment.Center) {
-                Icon(painterResource(iconRes), contentDescription = headline, tint = Color.White, modifier = Modifier.size(52.dp))
+                Icon(painterResource(iconRes), contentDescription = headline, tint = iconTint, modifier = Modifier.size(52.dp))
             }
             Text(headline, style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center)
-            if (entry != null) Text("Entered at ${timeText(entry)}", style = MaterialTheme.typography.titleLarge)
-            if (exit != null) Text("Left at ${timeText(exit)}", style = MaterialTheme.typography.titleLarge)
+            if (entry != null) Text(stringResource(R.string.presence_entered_at, timeText(entry)), style = MaterialTheme.typography.titleLarge)
+            if (exit != null) Text(stringResource(R.string.presence_left_at, timeText(exit)), style = MaterialTheme.typography.titleLarge)
         }
     }
 }

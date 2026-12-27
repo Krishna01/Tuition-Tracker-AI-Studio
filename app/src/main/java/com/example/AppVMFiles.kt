@@ -1,0 +1,193 @@
+package com.example
+
+import android.app.Application
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.util.Base64
+import androidx.core.content.FileProvider
+import com.example.data.OperationType
+import com.google.firebase.firestore.FieldValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.File
+
+private const val MAX_ATTACHMENT_BYTES = 700_000
+
+private fun prepareAttachment(bytes: ByteArray, mime: String): Pair<ByteArray, String>? {
+    if (!mime.startsWith("image/")) return if (bytes.size <= MAX_ATTACHMENT_BYTES) bytes to mime else null
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    var sample = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1600) sample *= 2
+    val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+        ?: return null
+    var q = 85
+    while (q >= 25) {
+        val bo = ByteArrayOutputStream()
+        bmp.compress(Bitmap.CompressFormat.JPEG, q, bo)
+        if (bo.size() <= MAX_ATTACHMENT_BYTES) return bo.toByteArray() to "image/jpeg"
+        q -= 15
+    }
+    return null
+}
+
+private suspend fun AppVM.readPrepared(uri: Uri): Triple<ByteArray, String, String>? {
+    val cr = getApplication<Application>().contentResolver
+    var name = "file"
+    var size = -1L
+    cr.query(uri, null, null, null, null)?.use { c ->
+        if (c.moveToFirst()) {
+            val i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (i >= 0) name = c.getString(i) ?: "file"
+            val s = c.getColumnIndex(OpenableColumns.SIZE)
+            if (s >= 0 && !c.isNull(s)) size = c.getLong(s)
+        }
+    }
+    if (size > 25_000_000) {
+        message = str(R.string.err_file_too_large)
+        return null
+    }
+    val mime = cr.getType(uri) ?: "application/octet-stream"
+    val p = withContext(Dispatchers.IO) {
+        val bytes = cr.openInputStream(uri)?.use { it.readBytes() } ?: return@withContext null
+        prepareAttachment(bytes, mime)
+    }
+    if (p == null) {
+        message = str(R.string.err_attachment_too_big)
+        return null
+    }
+    val outName = if (p.second == "image/jpeg" && mime != "image/jpeg") {
+        name.substringBeforeLast('.') + ".jpg"
+    } else {
+        name
+    }
+    return Triple(p.first, p.second, outName)
+}
+
+// ---------- Homework (stored in Firestore) ----------
+
+fun AppVM.addHomework(uri: Uri, title: String, studentId: String, by: String, dueDate: String = "") =
+    io("homework", OperationType.CREATE) {
+        val att = readPrepared(uri) ?: return@io
+        val (data, outMime, outName) = att
+        message = str(R.string.common_uploading)
+        val ref = db.collection("homework").document()
+        val b = db.batch()
+        b.set(
+            db.collection("homeworkData").document(ref.id),
+            mapOf("studentId" to studentId, "data" to Base64.encodeToString(data, Base64.NO_WRAP))
+        )
+        b.set(
+            ref,
+            mapOf(
+                "studentId" to studentId,
+                "title" to title.ifBlank { outName },
+                "fileName" to outName,
+                "mime" to outMime,
+                "sizeKb" to (data.size / 1024).toLong(),
+                "uploadedBy" to by,
+                "date" to today(),
+                "dueDate" to dueDate,
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+        )
+        b.commit().await()
+        message = str(R.string.common_uploaded)
+    }
+
+fun AppVM.openHomework(h: Homework) = io("homeworkData/${h.id}", OperationType.GET) {
+    val d = db.collection("homeworkData").document(h.id).get().await()
+    val b64 = d.getString("data") ?: run { message = str(R.string.common_file_not_found); return@io }
+    val ctx = getApplication<Application>()
+    val f = File(File(ctx.cacheDir, "shared").apply { mkdirs() }, h.fileName.replace("/", "_"))
+    withContext(Dispatchers.IO) { f.writeBytes(Base64.decode(b64, Base64.DEFAULT)) }
+    val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", f)
+    ctx.startActivity(
+        Intent(Intent.ACTION_VIEW).setDataAndType(uri, h.mime)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    )
+}
+
+fun AppVM.deleteHomework(h: Homework) = io("homework/${h.id}", OperationType.DELETE) {
+    val b = db.batch()
+    b.delete(db.collection("homework").document(h.id))
+    b.delete(db.collection("homeworkData").document(h.id))
+    b.commit().await()
+    removeHomeworkFromOlder(h.id)
+}
+
+// ---------- Parent payment claims ("I've paid") ----------
+
+fun AppVM.submitClaim(sid: String, amount: Double, note: String, proof: Uri?) =
+    io("paymentClaims", OperationType.CREATE) {
+        val att = if (proof != null) (readPrepared(proof) ?: return@io) else null
+        message = str(R.string.common_sending)
+        val ref = db.collection("paymentClaims").document()
+        val b = db.batch()
+        if (att != null) {
+            b.set(
+                db.collection("claimProofs").document(ref.id),
+                mapOf("studentId" to sid, "data" to Base64.encodeToString(att.first, Base64.NO_WRAP))
+            )
+        }
+        b.set(
+            ref,
+            mapOf(
+                "studentId" to sid,
+                "amount" to amount,
+                "date" to today(),
+                "note" to note,
+                "status" to "PENDING",
+                "proofName" to (att?.third ?: ""),
+                "proofMime" to (att?.second ?: ""),
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+        )
+        b.commit().await()
+        message = str(R.string.common_sent_to_teacher)
+    }
+
+fun AppVM.confirmClaim(c: PaymentClaim) = io("paymentClaims/${c.id}", OperationType.UPDATE) {
+    val b = db.batch()
+    b.set(
+        db.collection("payments").document(),
+        mapOf(
+            "studentId" to c.studentId,
+            "date" to c.date,
+            "amount" to c.amount,
+            "mode" to "UPI",
+            "note" to (if (c.note.isBlank()) str(R.string.claim_default_confirmed_note) else c.note),
+            "createdAt" to FieldValue.serverTimestamp()
+        )
+    )
+    b.update(
+        db.collection("paymentClaims").document(c.id),
+        mapOf("status" to "CONFIRMED", "decidedAt" to FieldValue.serverTimestamp())
+    )
+    b.commit().await()
+    updateClaimStatusInOlder(c.id, "CONFIRMED")
+}
+
+fun AppVM.rejectClaim(c: PaymentClaim) = io("paymentClaims/${c.id}", OperationType.UPDATE) {
+    db.collection("paymentClaims").document(c.id)
+        .update(mapOf("status" to "REJECTED", "decidedAt" to FieldValue.serverTimestamp())).await()
+    updateClaimStatusInOlder(c.id, "REJECTED")
+}
+
+fun AppVM.openClaimProof(c: PaymentClaim) = io("claimProofs/${c.id}", OperationType.GET) {
+    val d = db.collection("claimProofs").document(c.id).get().await()
+    val b64 = d.getString("data") ?: run { message = str(R.string.common_attachment_not_found); return@io }
+    val ctx = getApplication<Application>()
+    val f = File(File(ctx.cacheDir, "shared").apply { mkdirs() }, c.proofName.replace("/", "_"))
+    withContext(Dispatchers.IO) { f.writeBytes(Base64.decode(b64, Base64.DEFAULT)) }
+    val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", f)
+    ctx.startActivity(
+        Intent(Intent.ACTION_VIEW).setDataAndType(uri, c.proofMime)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    )
+}
