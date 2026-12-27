@@ -1,13 +1,19 @@
 package com.example
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MarkEmailUnread
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -15,222 +21,181 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.example.auth.GoogleSignInButton
+import com.example.auth.EmailAuthValidationError
+import com.example.auth.validateEmailRegister
+import com.example.auth.validateEmailSignIn
 
 @Composable
 fun AuthScreen(vm: AppVM) {
-    var msg by remember { mutableStateOf<String?>(null) }
-    var isInfoMsg by remember { mutableStateOf(false) }
-    var isRegister by remember { mutableStateOf(false) }
+    var stack by remember { mutableStateOf(listOf(AuthStep.START)) }
+    val currentStep = stack.last()
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
     var showConfirmPassword by remember { mutableStateOf(false) }
+    var googleError by remember { mutableStateOf<String?>(null) }
+    var emailError by remember { mutableStateOf<String?>(null) }
+    var passwordError by remember { mutableStateOf<String?>(null) }
+    var confirmPasswordError by remember { mutableStateOf<String?>(null) }
+    var formError by remember { mutableStateOf<String?>(null) }
+    var infoMsg by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var showReset by remember { mutableStateOf(false) }
     var showLang by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
     val currentLang = remember(ctx) { LocaleHelper.currentLanguage(ctx) }
-    val fw = Modifier.fillMaxWidth().widthIn(max = 460.dp)
 
-    Column(
-        Modifier
+    fun clearFormErrors() {
+        emailError = null
+        passwordError = null
+        confirmPasswordError = null
+        formError = null
+    }
+
+    fun navigateTo(target: AuthStep) {
+        clearFormErrors()
+        infoMsg = null
+        password = ""
+        confirmPassword = ""
+        showPassword = false
+        showConfirmPassword = false
+        googleError = null
+        stack = pushAuthStep(stack, target)
+    }
+
+    fun goBack() {
+        if (busy) return
+        clearFormErrors()
+        infoMsg = null
+        password = ""
+        confirmPassword = ""
+        showPassword = false
+        showConfirmPassword = false
+        googleError = null
+        stack = popAuthStep(stack)
+    }
+
+    fun routeServerError(err: String) {
+        when (err) {
+            ctx.getString(R.string.auth_err_invalid_email),
+            ctx.getString(R.string.auth_err_email_in_use) -> emailError = err
+            ctx.getString(R.string.auth_err_empty_password),
+            ctx.getString(R.string.auth_err_weak_password),
+            ctx.getString(R.string.auth_err_wrong_credentials),
+            ctx.getString(R.string.auth_err_wrong_password) -> passwordError = err
+            ctx.getString(R.string.auth_err_password_mismatch) -> confirmPasswordError = err
+            else -> formError = err
+        }
+    }
+
+    fun applyValidationError(err: EmailAuthValidationError) {
+        val text = vm.emailAuthErrorText(err)
+        when (err) {
+            EmailAuthValidationError.INVALID_EMAIL -> emailError = text
+            EmailAuthValidationError.EMPTY_PASSWORD,
+            EmailAuthValidationError.WEAK_PASSWORD -> passwordError = text
+            EmailAuthValidationError.PASSWORD_MISMATCH -> confirmPasswordError = text
+        }
+    }
+
+    BackHandler(enabled = stack.size > 1 && !showReset && !showLang) {
+        goBack()
+    }
+
+    Box(
+        modifier = Modifier
             .fillMaxSize()
+            .authBackdrop()
             .safeDrawingPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .imePadding()
     ) {
-        AppLogo(80.dp)
-        Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
-        Text(
-            stringResource(R.string.auth_tagline),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
-        )
-        Spacer(Modifier.height(4.dp))
-        GoogleSignInButton(
-            onAuthSuccess = {
-                msg = null
-                vm.onSignedInWithGoogle()
+        AnimatedContent(
+            targetState = currentStep,
+            transitionSpec = {
+                val forward = targetState.ordinal >= initialState.ordinal
+                val enter = slideInHorizontally(tween(240)) { w -> if (forward) w / 4 else -w / 4 } +
+                    fadeIn(tween(200))
+                val exit = slideOutHorizontally(tween(200)) { w -> if (forward) -w / 5 else w / 5 } +
+                    fadeOut(tween(160))
+                enter togetherWith exit
             },
-            onAuthError = { err ->
-                isInfoMsg = false
-                msg = err
-            },
-            modifier = fw
-        )
-        Row(
-            modifier = fw.padding(vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            HorizontalDivider(Modifier.weight(1f))
-            Text(
-                stringResource(R.string.auth_or),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            HorizontalDivider(Modifier.weight(1f))
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
-                selected = !isRegister,
-                onClick = {
-                    isRegister = false
-                    confirmPassword = ""
-                    msg = null
-                },
-                enabled = !busy,
-                label = { Text(stringResource(R.string.auth_tab_sign_in)) },
-                modifier = Modifier
-                    .defaultMinSize(minHeight = 48.dp)
-                    .testTag("auth_mode_sign_in_chip")
-            )
-            FilterChip(
-                selected = isRegister,
-                onClick = {
-                    isRegister = true
-                    msg = null
-                },
-                enabled = !busy,
-                label = { Text(stringResource(R.string.auth_tab_register)) },
-                modifier = Modifier
-                    .defaultMinSize(minHeight = 48.dp)
-                    .testTag("auth_mode_register_chip")
-            )
-        }
-        OutlinedTextField(
-            value = email,
-            onValueChange = { email = it; msg = null },
-            label = { Text(stringResource(R.string.auth_email_label)) },
-            singleLine = true,
-            enabled = !busy,
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Email,
-                imeAction = ImeAction.Next
-            ),
-            modifier = fw.testTag("auth_email_input")
-        )
-        OutlinedTextField(
-            value = password,
-            onValueChange = { password = it; msg = null },
-            label = { Text(stringResource(R.string.auth_password_label)) },
-            singleLine = true,
-            enabled = !busy,
-            visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(
-                keyboardType = KeyboardType.Password,
-                imeAction = if (isRegister) ImeAction.Next else ImeAction.Done
-            ),
-            trailingIcon = {
-                IconButton(onClick = { showPassword = !showPassword }) {
-                    Icon(
-                        imageVector = if (showPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                        contentDescription = stringResource(
-                            if (showPassword) R.string.auth_hide_password else R.string.auth_show_password
-                        )
+            label = "auth_step_transition"
+        ) { step ->
+            when (step) {
+                AuthStep.START -> AuthStartContent(
+                    googleError = googleError,
+                    currentLanguageLabel = currentLang.nativeName,
+                    onGoogleSuccess = {
+                        googleError = null
+                        vm.onSignedInWithGoogle()
+                    },
+                    onGoogleError = { googleError = it },
+                    onContinueWithEmail = { navigateTo(AuthStep.SIGN_IN) },
+                    onOpenLanguage = { showLang = true }
+                )
+
+                AuthStep.SIGN_IN, AuthStep.REGISTER -> {
+                    val isRegister = step == AuthStep.REGISTER
+                    AuthEmailFormContent(
+                        isRegister = isRegister,
+                        email = email,
+                        password = password,
+                        confirmPassword = confirmPassword,
+                        showPassword = showPassword,
+                        showConfirmPassword = showConfirmPassword,
+                        emailError = emailError,
+                        passwordError = passwordError,
+                        confirmPasswordError = confirmPasswordError,
+                        formError = formError,
+                        infoMessage = infoMsg,
+                        busy = busy,
+                        onBack = { goBack() },
+                        onEmailChange = { email = it; emailError = null; formError = null },
+                        onPasswordChange = { password = it; passwordError = null; formError = null },
+                        onConfirmPasswordChange = {
+                            confirmPassword = it
+                            confirmPasswordError = null
+                            formError = null
+                        },
+                        onToggleShowPassword = { showPassword = !showPassword },
+                        onToggleShowConfirmPassword = { showConfirmPassword = !showConfirmPassword },
+                        onForgotPassword = { showReset = true },
+                        onSubmit = {
+                            clearFormErrors()
+                            infoMsg = null
+                            val validationError = if (isRegister) {
+                                validateEmailRegister(email, password, confirmPassword)
+                            } else {
+                                validateEmailSignIn(email, password)
+                            }
+                            if (validationError != null) {
+                                applyValidationError(validationError)
+                                return@AuthEmailFormContent
+                            }
+                            busy = true
+                            if (isRegister) {
+                                vm.registerWithEmail(email, password, confirmPassword) { err ->
+                                    busy = false
+                                    if (err != null) routeServerError(err)
+                                }
+                            } else {
+                                vm.signInWithEmail(email, password) { err ->
+                                    busy = false
+                                    if (err != null) routeServerError(err)
+                                }
+                            }
+                        },
+                        onSwitchMode = {
+                            navigateTo(if (isRegister) AuthStep.SIGN_IN else AuthStep.REGISTER)
+                        }
                     )
                 }
-            },
-            modifier = fw.testTag("auth_password_input")
-        )
-        if (isRegister) {
-            OutlinedTextField(
-                value = confirmPassword,
-                onValueChange = { confirmPassword = it; msg = null },
-                label = { Text(stringResource(R.string.auth_confirm_password_label)) },
-                singleLine = true,
-                enabled = !busy,
-                visualTransformation = if (showConfirmPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Password,
-                    imeAction = ImeAction.Done
-                ),
-                trailingIcon = {
-                    IconButton(onClick = { showConfirmPassword = !showConfirmPassword }) {
-                        Icon(
-                            imageVector = if (showConfirmPassword) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                            contentDescription = stringResource(
-                                if (showConfirmPassword) R.string.auth_hide_password else R.string.auth_show_password
-                            )
-                        )
-                    }
-                },
-                modifier = fw.testTag("auth_confirm_password_input")
-            )
-        }
-        msg?.let {
-            Text(
-                it,
-                color = if (isInfoMsg) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall,
-                textAlign = TextAlign.Center,
-                modifier = fw
-            )
-        }
-        Button(
-            onClick = {
-                msg = null
-                isInfoMsg = false
-                busy = true
-                if (isRegister) {
-                    vm.registerWithEmail(email, password, confirmPassword) { err ->
-                        busy = false
-                        if (err != null) msg = err
-                    }
-                } else {
-                    vm.signInWithEmail(email, password) { err ->
-                        busy = false
-                        if (err != null) msg = err
-                    }
-                }
-            },
-            enabled = !busy,
-            modifier = fw
-                .defaultMinSize(minHeight = 48.dp)
-                .testTag("email_auth_submit_button")
-        ) {
-            if (busy) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.onPrimary
-                )
-                Spacer(Modifier.width(10.dp))
-                Text(stringResource(R.string.setup_please_wait))
-            } else {
-                Text(
-                    stringResource(
-                        if (isRegister) R.string.auth_register_email else R.string.auth_sign_in_email
-                    )
-                )
             }
         }
-        if (!isRegister) {
-            TextButton(
-                onClick = { showReset = true },
-                enabled = !busy,
-                modifier = Modifier
-                    .defaultMinSize(minHeight = 48.dp)
-                    .testTag("auth_forgot_password_button")
-            ) {
-                Text(stringResource(R.string.auth_forgot_password))
-            }
-        }
-        LanguageChipButton(
-            onClick = { showLang = true },
-            currentLabel = currentLang.nativeName
-        )
     }
 
     if (showReset) {
@@ -240,8 +205,8 @@ fun AuthScreen(vm: AppVM) {
             onDismiss = { showReset = false },
             onSent = { sentMsg ->
                 showReset = false
-                isInfoMsg = true
-                msg = sentMsg
+                clearFormErrors()
+                infoMsg = sentMsg
             }
         )
     }
@@ -284,18 +249,14 @@ private fun PasswordResetDialog(
                     label = { Text(stringResource(R.string.auth_email_label)) },
                     singleLine = true,
                     enabled = !busy,
+                    isError = err != null,
+                    supportingText = err?.let { msg -> { Text(msg) } },
+                    shape = MaterialTheme.shapes.medium,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("auth_reset_email_input")
                 )
-                err?.let {
-                    Text(
-                        it,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
             }
         },
         confirmButton = {

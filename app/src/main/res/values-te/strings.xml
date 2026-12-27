@@ -640,4 +640,13 @@
     <string name="auth_verify_resent">ధృవీకరణ ఇమెయిల్ మళ్లీ పంపబడింది.</string>
     <string name="auth_verify_not_yet">మీ ఇమెయిల్ ఇంకా ధృవీకరించబడలేదు. దయచేసి ముందుగా మీ ఇన్‌బాక్స్‌లోని లింక్‌ను క్లిక్ చేయండి.</string>
     <string name="account_delete_reauth_password_note">ఖాతాను తొలగించడాన్ని నిర్ధారించడానికి మీ పాస్‌వర్డ్ నమోదు చేయండి.</string>
+
+    <!-- Redesigned sign-in flow -->
+    <string name="auth_continue_google">Google తో కొనసాగండి</string>
+    <string name="auth_continue_email">ఇమెయిల్‌తో కొనసాగండి</string>
+    <string name="auth_back">వెనక్కి</string>
+    <string name="auth_email_signin_subtitle">మీ ఇమెయిల్ మరియు పాస్‌వర్డ్‌తో సైన్ ఇన్ చేయండి.</string>
+    <string name="auth_register_subtitle">మీ ఇమెయిల్ చిరునామాతో కొత్త ఖాతా సృష్టించండి.</string>
+    <string name="auth_no_account_prompt">ఇక్కడికి కొత్తవారా?</string>
+    <string name="auth_have_account_prompt">ఇప్పటికే ఖాతా ఉందా?</string>
 </resources>

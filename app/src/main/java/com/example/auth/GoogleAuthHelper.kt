@@ -239,6 +239,7 @@ fun GoogleSignInButton(
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
     modifier: Modifier = Modifier,
+    label: String = stringResource(R.string.auth_sign_in_google),
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -295,7 +296,7 @@ fun GoogleSignInButton(
             )
             Spacer(Modifier.width(10.dp))
             Text(
-                text = stringResource(R.string.auth_sign_in_google),
+                text = label,
                 style = MaterialTheme.typography.labelLarge,
             )
         }

@@ -640,4 +640,13 @@
     <string name="auth_verify_resent">Verification email sent again.</string>
     <string name="auth_verify_not_yet">Your email is not verified yet. Please click the link sent to your inbox first.</string>
     <string name="account_delete_reauth_password_note">Enter your password to confirm account deletion.</string>
+
+    <!-- Redesigned sign-in flow -->
+    <string name="auth_continue_google">Continue with Google</string>
+    <string name="auth_continue_email">Continue with email</string>
+    <string name="auth_back">Back</string>
+    <string name="auth_email_signin_subtitle">Sign in with your email and password.</string>
+    <string name="auth_register_subtitle">Create an account using your email address.</string>
+    <string name="auth_no_account_prompt">New here?</string>
+    <string name="auth_have_account_prompt">Already have an account?</string>
 </resources>

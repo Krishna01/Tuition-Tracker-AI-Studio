@@ -640,4 +640,13 @@
     <string name="auth_verify_resent">सत्यापन ईमेल फिर से भेज दिया गया।</string>
     <string name="auth_verify_not_yet">आपका ईमेल अभी सत्यापित नहीं हुआ है। कृपया पहले अपने इनबॉक्स में भेजे गए लिंक पर क्लिक करें।</string>
     <string name="account_delete_reauth_password_note">खाता हटाने की पुष्टि करने के लिए अपना पासवर्ड दर्ज करें।</string>
+
+    <!-- Redesigned sign-in flow -->
+    <string name="auth_continue_google">Google के साथ जारी रखें</string>
+    <string name="auth_continue_email">ईमेल के साथ जारी रखें</string>
+    <string name="auth_back">वापस</string>
+    <string name="auth_email_signin_subtitle">अपने ईमेल और पासवर्ड से साइन इन करें।</string>
+    <string name="auth_register_subtitle">अपने ईमेल पते से नया खाता बनाएँ।</string>
+    <string name="auth_no_account_prompt">यहाँ नए हैं?</string>
+    <string name="auth_have_account_prompt">पहले से खाता है?</string>
 </resources>
