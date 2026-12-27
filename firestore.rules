@@ -229,7 +229,11 @@ service cloud.firestore {
         && request.resource.data.keys().hasAll(['studentId', 'data'])
         && request.resource.data.keys().hasOnly(['studentId', 'data'])
         && isBoundedString(request.resource.data.data, 1000000);
-      allow delete: if isTeacher() || isParentOf(resource.data.studentId);
+      allow delete: if isTeacher()
+        || (isParentOf(resource.data.studentId)
+            && exists(/databases/$(database)/documents/homework/$(id))
+            && get(/databases/$(database)/documents/homework/$(id)).data.studentId == resource.data.studentId
+            && get(/databases/$(database)/documents/homework/$(id)).data.uploadedBy == 'Parent');
       allow update: if false;
     }
 
@@ -239,6 +243,7 @@ service cloud.firestore {
         && request.resource.data.status == 'PENDING'
         && isValidClaim(request.resource.data);
       allow update: if isTeacher()
+        && resource.data.status == 'PENDING'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'decidedAt'])
         && request.resource.data.status in ['CONFIRMED', 'REJECTED']
         && (!('decidedAt' in request.resource.data)

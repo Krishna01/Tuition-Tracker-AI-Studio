@@ -45,6 +45,7 @@ fun HomeworkScreen(vm: AppVM, user: User) {
     var pending by remember { mutableStateOf<Uri?>(null) }
     var title by remember { mutableStateOf("") }
     var due by remember { mutableStateOf("") }
+    var deleteTarget by remember { mutableStateOf<Homework?>(null) }
     val ctx = LocalContext.current
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) { pending = uri; title = ""; due = "" }
@@ -100,15 +101,15 @@ fun HomeworkScreen(vm: AppVM, user: User) {
         }
         if (teacher) {
             items(list, key = { it.id }) { h ->
-                HomeworkCard(h, students.find { it.id == h.studentId }?.name ?: "", true, { vm.openHomework(h) }, { vm.deleteHomework(h) })
+                HomeworkCard(h, students.find { it.id == h.studentId }?.name ?: "", true, { vm.openHomework(h) }, { deleteTarget = h })
             }
         } else {
             val fromTeacher = list.filter { it.uploadedBy == "Teacher" }
             val mine = list.filter { it.uploadedBy != "Teacher" }
             if (fromTeacher.isNotEmpty()) item { Text(stringResource(R.string.hw_from_teacher), style = MaterialTheme.typography.titleSmall) }
-            items(fromTeacher, key = { it.id }) { h -> HomeworkCard(h, pName(h), false, { vm.openHomework(h) }, { vm.deleteHomework(h) }) }
+            items(fromTeacher, key = { it.id }) { h -> HomeworkCard(h, pName(h), false, { vm.openHomework(h) }, { deleteTarget = h }) }
             if (mine.isNotEmpty()) item { Text(stringResource(R.string.hw_my_uploads), style = MaterialTheme.typography.titleSmall) }
-            items(mine, key = { it.id }) { h -> HomeworkCard(h, pName(h), true, { vm.openHomework(h) }, { vm.deleteHomework(h) }) }
+            items(mine, key = { it.id }) { h -> HomeworkCard(h, pName(h), true, { vm.openHomework(h) }, { deleteTarget = h }) }
         }
         if (hasMore) {
             item(key = "load_more_homework") {
@@ -119,6 +120,30 @@ fun HomeworkScreen(vm: AppVM, user: User) {
                 )
             }
         }
+    }
+
+    deleteTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text(stringResource(R.string.hw_delete_title)) },
+            text = { Text(stringResource(R.string.hw_delete_body, target.title)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        vm.deleteHomework(target)
+                        deleteTarget = null
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) { Text(stringResource(R.string.common_delete)) }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { deleteTarget = null },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) { Text(stringResource(R.string.common_cancel)) }
+            }
+        )
     }
 }
 

@@ -222,6 +222,7 @@ private fun ClaimsInbox(vm: AppVM) {
     val claims by vm.claims.collectAsState()
     val hasMore by vm.hasMoreClaims.collectAsState()
     val loadingMore by vm.loadingMoreClaims.collectAsState()
+    val busyClaimIds by vm.busyClaimIds.collectAsState()
     val students by vm.students.collectAsState()
     val pending = claims.filter { it.status == "PENDING" }
     val recent = claims.filter { it.status != "PENDING" }
@@ -246,13 +247,16 @@ private fun ClaimsInbox(vm: AppVM) {
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                     ) { Text(stringResource(R.string.claim_view_attachment)) }
                 }
+                val busy = c.id in busyClaimIds
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = { vm.confirmClaim(c) },
+                        enabled = !busy,
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                     ) { Text(stringResource(R.string.claim_confirm_record)) }
                     OutlinedButton(
                         onClick = { vm.rejectClaim(c) },
+                        enabled = !busy,
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                     ) { Text(stringResource(R.string.claim_reject)) }
                 }

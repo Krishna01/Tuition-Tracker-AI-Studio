@@ -355,6 +355,8 @@
     <string name="fees_empty_parent">మీ ఉపాధ్యాయులు నిర్ధారించిన చెల్లింపులు ఇక్కడ కనిపిస్తాయి.</string>
     <string name="fees_receipt">రశీదు</string>
     <string name="fees_delete_payment">చెల్లింపు తొలగించండి</string>
+    <string name="fees_delete_title">చెల్లింపును తొలగించాలా?</string>
+    <string name="fees_delete_body">%3$s న %2$s కోసం నమోదు చేసిన %1$s చెల్లింపును తొలగించాలా?</string>
     <string name="fees_load_more">మరిన్ని చెల్లింపులు లోడ్ చేయండి (%1$d మిగిలాయి)</string>
     <string name="fees_dialog_title">%1$s నుండి చెల్లింపు</string>
     <string name="fees_amount_inr">మొత్తం (₹)</string>
@@ -424,6 +426,8 @@
     <string name="hw_load_more">మరిన్ని హోమ్‌వర్క్ లోడ్ చేయండి</string>
     <string name="hw_open_action">%1$s తెరవండి</string>
     <string name="hw_delete_desc">%1$s తొలగించండి</string>
+    <string name="hw_delete_title">హోమ్‌వర్క్‌ను తొలగించాలా?</string>
+    <string name="hw_delete_body">\"%1$s\" మరియు దాని అటాచ్ చేసిన ఫైల్‌ను శాశ్వతంగా తొలగించాలా?</string>
     <string name="hw_by_who">%1$s ద్వారా</string>
 
     <!-- Announcements -->
@@ -435,6 +439,8 @@
     <string name="ann_to_audience">ఎవరికి: %1$s</string>
     <string name="ann_until_date">%1$s వరకు</string>
     <string name="ann_delete_desc">%1$s తొలగించండి</string>
+    <string name="ann_delete_title">ప్రకటనను తొలగించాలా?</string>
+    <string name="ann_delete_body">అందరికీ \"%1$s\" ను తొలగించాలా?</string>
     <string name="ann_load_more">పాత ప్రకటనలు లోడ్ చేయండి</string>
     <string name="ann_title">శీర్షిక</string>
     <string name="ann_message">సందేశం</string>

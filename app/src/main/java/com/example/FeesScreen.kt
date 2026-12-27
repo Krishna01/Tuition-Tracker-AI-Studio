@@ -39,6 +39,7 @@ fun FeesScreen(vm: AppVM, user: User, go: (String) -> Unit) {
     }
     val shownPage = shown.take(visibleCount)
     var showAdd by remember { mutableStateOf(false) }
+    var deleteTarget by remember { mutableStateOf<Payment?>(null) }
     val ctx = LocalContext.current
 
     val loading = vm.isLoading(loaded, errors, "students", "payments")
@@ -136,7 +137,7 @@ fun FeesScreen(vm: AppVM, user: User, go: (String) -> Unit) {
                         },
                         modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                     ) { Text(stringResource(R.string.fees_receipt)) }
-                    if (teacher) IconButton(onClick = { vm.deletePayment(p) }) {
+                    if (teacher) IconButton(onClick = { deleteTarget = p }) {
                         Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.fees_delete_payment))
                     }
                 }
@@ -184,6 +185,32 @@ fun FeesScreen(vm: AppVM, user: User, go: (String) -> Unit) {
             dismissButton = {
                 TextButton(
                     onClick = { showAdd = false },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) { Text(stringResource(R.string.common_cancel)) }
+            }
+        )
+    }
+
+    deleteTarget?.let { target ->
+        val sName = students.find { it.id == target.studentId }?.name
+            ?: stringResource(R.string.common_unknown_student)
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text(stringResource(R.string.fees_delete_title)) },
+            text = { Text(stringResource(R.string.fees_delete_body, inr(target.amount), sName, target.date)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        vm.deletePayment(target)
+                        deleteTarget = null
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) { Text(stringResource(R.string.common_delete)) }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { deleteTarget = null },
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                 ) { Text(stringResource(R.string.common_cancel)) }
             }

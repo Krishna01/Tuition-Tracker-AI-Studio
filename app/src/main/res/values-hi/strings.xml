@@ -355,6 +355,8 @@
     <string name="fees_empty_parent">आपके शिक्षक द्वारा पुष्ट किए गए भुगतान यहाँ दिखेंगे।</string>
     <string name="fees_receipt">रसीद</string>
     <string name="fees_delete_payment">भुगतान मिटाएँ</string>
+    <string name="fees_delete_title">भुगतान मिटाएँ?</string>
+    <string name="fees_delete_body">%3$s को %2$s के लिए दर्ज %1$s का भुगतान हटाएँ?</string>
     <string name="fees_load_more">और भुगतान लोड करें (%1$d शेष)</string>
     <string name="fees_dialog_title">%1$s से भुगतान</string>
     <string name="fees_amount_inr">राशि (₹)</string>
@@ -424,6 +426,8 @@
     <string name="hw_load_more">और गृहकार्य लोड करें</string>
     <string name="hw_open_action">%1$s खोलें</string>
     <string name="hw_delete_desc">%1$s मिटाएँ</string>
+    <string name="hw_delete_title">गृहकार्य मिटाएँ?</string>
+    <string name="hw_delete_body">\"%1$s\" और उसकी फ़ाइल स्थायी रूप से हटाएँ?</string>
     <string name="hw_by_who">द्वारा %1$s</string>
 
     <!-- Announcements -->
@@ -435,6 +439,8 @@
     <string name="ann_to_audience">प्रति: %1$s</string>
     <string name="ann_until_date">%1$s तक</string>
     <string name="ann_delete_desc">%1$s मिटाएँ</string>
+    <string name="ann_delete_title">सूचना मिटाएँ?</string>
+    <string name="ann_delete_body">सभी के लिए \"%1$s\" हटाएँ?</string>
     <string name="ann_load_more">पुरानी सूचनाएँ लोड करें</string>
     <string name="ann_title">शीर्षक</string>
     <string name="ann_message">संदेश</string>

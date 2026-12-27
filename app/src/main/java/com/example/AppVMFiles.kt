@@ -8,9 +8,13 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Base64
 import androidx.core.content.FileProvider
+import androidx.lifecycle.viewModelScope
 import com.example.data.OperationType
+import com.example.data.handleFirestoreError
 import com.google.firebase.firestore.FieldValue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -152,31 +156,71 @@ fun AppVM.submitClaim(sid: String, amount: Double, note: String, proof: Uri?) =
         message = str(R.string.common_sent_to_teacher)
     }
 
-fun AppVM.confirmClaim(c: PaymentClaim) = io("paymentClaims/${c.id}", OperationType.UPDATE) {
-    val b = db.batch()
-    b.set(
-        db.collection("payments").document(),
-        mapOf(
-            "studentId" to c.studentId,
-            "date" to c.date,
-            "amount" to c.amount,
-            "mode" to "UPI",
-            "note" to (if (c.note.isBlank()) str(R.string.claim_default_confirmed_note) else c.note),
-            "createdAt" to FieldValue.serverTimestamp()
-        )
-    )
-    b.update(
-        db.collection("paymentClaims").document(c.id),
-        mapOf("status" to "CONFIRMED", "decidedAt" to FieldValue.serverTimestamp())
-    )
-    b.commit().await()
-    updateClaimStatusInOlder(c.id, "CONFIRMED")
+fun AppVM.confirmClaim(c: PaymentClaim) {
+    if (c.id.isBlank() || c.id in busyClaimIds.value) return
+    busyClaimIds.value = busyClaimIds.value + c.id
+    val defaultNote = str(R.string.claim_default_confirmed_note)
+    viewModelScope.launch {
+        try {
+            val claimRef = db.collection("paymentClaims").document(c.id)
+            val confirmed = db.runTransaction { tx ->
+                val snap = tx.get(claimRef)
+                if (!snap.exists() || snap.getString("status") != "PENDING") {
+                    return@runTransaction false
+                }
+                val studentId = snap.getString("studentId") ?: c.studentId
+                val date = snap.getString("date") ?: c.date
+                val amount = (snap.get("amount") as? Number)?.toDouble() ?: c.amount
+                val note = (snap.getString("note") ?: c.note).ifBlank { defaultNote }
+                val payRef = db.collection("payments").document()
+                tx.set(
+                    payRef,
+                    mapOf(
+                        "studentId" to studentId,
+                        "date" to date,
+                        "amount" to amount,
+                        "mode" to "UPI",
+                        "note" to note,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                tx.update(
+                    claimRef,
+                    mapOf("status" to "CONFIRMED", "decidedAt" to FieldValue.serverTimestamp())
+                )
+                true
+            }.await()
+            if (confirmed) {
+                updateClaimStatusInOlder(c.id, "CONFIRMED")
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, "paymentClaims/${c.id}")
+            message = friendlyErr(e, R.string.common_something_went_wrong)
+        } finally {
+            busyClaimIds.value = busyClaimIds.value - c.id
+        }
+    }
 }
 
-fun AppVM.rejectClaim(c: PaymentClaim) = io("paymentClaims/${c.id}", OperationType.UPDATE) {
-    db.collection("paymentClaims").document(c.id)
-        .update(mapOf("status" to "REJECTED", "decidedAt" to FieldValue.serverTimestamp())).await()
-    updateClaimStatusInOlder(c.id, "REJECTED")
+fun AppVM.rejectClaim(c: PaymentClaim) {
+    if (c.id.isBlank() || c.id in busyClaimIds.value) return
+    busyClaimIds.value = busyClaimIds.value + c.id
+    viewModelScope.launch {
+        try {
+            db.collection("paymentClaims").document(c.id)
+                .update(mapOf("status" to "REJECTED", "decidedAt" to FieldValue.serverTimestamp())).await()
+            updateClaimStatusInOlder(c.id, "REJECTED")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, "paymentClaims/${c.id}")
+            message = friendlyErr(e, R.string.common_something_went_wrong)
+        } finally {
+            busyClaimIds.value = busyClaimIds.value - c.id
+        }
+    }
 }
 
 fun AppVM.openClaimProof(c: PaymentClaim) = io("claimProofs/${c.id}", OperationType.GET) {

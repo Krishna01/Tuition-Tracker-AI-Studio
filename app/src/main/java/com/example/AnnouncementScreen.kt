@@ -27,6 +27,7 @@ fun AnnouncementScreen(vm: AppVM, user: User) {
     val mine = students.filter { it.id in user.kidIds() }
     val list = if (teacher) all else all.filter { a -> a.audience == "ALL" || mine.any { a.visibleTo(it) } }
     var show by remember { mutableStateOf(false) }
+    var deleteTarget by remember { mutableStateOf<Announcement?>(null) }
     val ctx = LocalContext.current
 
     val loading = vm.isLoading(loaded, errors, "announcements", "students")
@@ -71,7 +72,7 @@ fun AnnouncementScreen(vm: AppVM, user: User) {
                                 }
                                 Text(a.body)
                             }
-                            if (teacher) IconButton(onClick = { vm.deleteAnnouncement(a) }) {
+                            if (teacher) IconButton(onClick = { deleteTarget = a }) {
                                 Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.ann_delete_desc, a.title))
                             }
                         }
@@ -134,6 +135,30 @@ fun AnnouncementScreen(vm: AppVM, user: User) {
             dismissButton = {
                 TextButton(
                     onClick = { show = false },
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) { Text(stringResource(R.string.common_cancel)) }
+            }
+        )
+    }
+
+    deleteTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text(stringResource(R.string.ann_delete_title)) },
+            text = { Text(stringResource(R.string.ann_delete_body, target.title)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        vm.deleteAnnouncement(target)
+                        deleteTarget = null
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) { Text(stringResource(R.string.common_delete)) }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { deleteTarget = null },
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                 ) { Text(stringResource(R.string.common_cancel)) }
             }

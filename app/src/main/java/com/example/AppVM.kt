@@ -81,6 +81,7 @@ class AppVM(app: Application) : AndroidViewModel(app) {
 
     val hasMoreClaims = MutableStateFlow(false)
     val loadingMoreClaims = MutableStateFlow(false)
+    val busyClaimIds = MutableStateFlow<Set<String>>(emptySet())
     internal var pendingClaimsLive: List<PaymentClaim> = emptyList()
     internal var latestClaimsByKey = mutableMapOf<String, List<PaymentClaim>>()
     internal var olderClaimsByKey = mutableMapOf<String, List<PaymentClaim>>()
@@ -360,6 +361,7 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         announcements.value = emptyList()
         upi.value = UpiSettings()
         claims.value = emptyList()
+        busyClaimIds.value = emptySet()
         chats.value = emptyList()
         presence.value = emptyList()
         loadedSections.value = emptySet()

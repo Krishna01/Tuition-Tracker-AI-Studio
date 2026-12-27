@@ -1042,10 +1042,11 @@ private fun MarkDay(vm: AppVM, students: List<Student>, att: List<Attendance>) {
                 }
             }
         }
+        val unmarkedIds = list.filter { s -> att.none { it.studentId == s.id && it.date == date } }.map { it.id }
         item {
             Button(
-                onClick = { vm.markAllPresent(list.map { it.id }, date) },
-                enabled = list.isNotEmpty(),
+                onClick = { vm.markAllPresent(unmarkedIds, date) },
+                enabled = unmarkedIds.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
             ) {
                 Text(stringResource(R.string.att_mark_all_present))

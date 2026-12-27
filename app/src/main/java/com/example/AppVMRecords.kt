@@ -82,15 +82,18 @@ fun AppVM.setAttendance(sid: String, date: String, present: Boolean?) = io("atte
 }
 
 fun AppVM.markAllPresent(ids: List<String>, date: String) = io("attendance") {
+    val existing = attendance.value.filter { it.date == date }.map { it.studentId }.toSet()
+    val targetIds = ids.distinct().filter { it !in existing }
+    if (targetIds.isEmpty()) return@io
     val b = db.batch()
-    ids.forEach {
+    targetIds.forEach {
         b.set(
             db.collection("attendance").document("${it}_$date"),
             mapOf("studentId" to it, "date" to date, "present" to true)
         )
     }
     b.commit().await()
-    ids.forEach { updateAttendanceInCaches(it, date, true) }
+    targetIds.forEach { updateAttendanceInCaches(it, date, true) }
 }
 
 // ---------- Fees ----------

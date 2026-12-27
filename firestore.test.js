@@ -763,3 +763,114 @@ test('paginated and windowed queries match firestore.rules for teacher and paren
   await assertFails(pDb.collection('payments').where('date', '<', '2026-02-01').get());
 });
 
+test('teacher can update paymentClaims only when status is PENDING', async () => {
+  await seedTwoFamilies();
+  const tDb = teacherCtx().firestore(DATABASE_ID);
+  const now = new Date(Date.now() - 1000);
+
+  // PENDING -> CONFIRMED succeeds
+  await assertSucceeds(tDb.doc('paymentClaims/claim_1').update({
+    status: 'CONFIRMED',
+    decidedAt: now,
+  }));
+  // Re-updating a CONFIRMED claim is denied
+  await assertFails(tDb.doc('paymentClaims/claim_1').update({
+    status: 'CONFIRMED',
+    decidedAt: now,
+  }));
+  await assertFails(tDb.doc('paymentClaims/claim_1').update({
+    status: 'REJECTED',
+    decidedAt: now,
+  }));
+
+  // PENDING -> REJECTED succeeds
+  await assertSucceeds(tDb.doc('paymentClaims/claim_2').update({
+    status: 'REJECTED',
+    decidedAt: now,
+  }));
+  // Re-updating a REJECTED claim is denied
+  await assertFails(tDb.doc('paymentClaims/claim_2').update({
+    status: 'CONFIRMED',
+    decidedAt: now,
+  }));
+  await assertFails(tDb.doc('paymentClaims/claim_2').update({
+    status: 'REJECTED',
+    decidedAt: now,
+  }));
+});
+
+test('parent can delete homeworkData only for own child parent-uploaded homework (including batch delete)', async () => {
+  await seedTwoFamilies();
+  const past = new Date(Date.now() - 10_000);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore(DATABASE_ID);
+    // Parent-uploaded homework for stu_1
+    await db.doc('homework/hw_p1').set({
+      studentId: 'stu_1',
+      title: 'Solved sheet',
+      fileName: 's.pdf',
+      mime: 'application/pdf',
+      sizeKb: 10,
+      uploadedBy: 'Parent',
+      date: '2026-05-02',
+      dueDate: '',
+      createdAt: past,
+    });
+    await db.doc('homeworkData/hw_p1').set({
+      studentId: 'stu_1',
+      data: 'base64-parent-1-hw',
+    });
+    // Orphaned homeworkData without matching homework doc
+    await db.doc('homeworkData/hw_orphan').set({
+      studentId: 'stu_1',
+      data: 'base64-orphan',
+    });
+    // Mismatched studentId between homework (stu_2, Parent) and homeworkData (stu_1)
+    await db.doc('homework/hw_mismatch').set({
+      studentId: 'stu_2',
+      title: 'Other child sheet',
+      fileName: 'm.pdf',
+      mime: 'application/pdf',
+      sizeKb: 5,
+      uploadedBy: 'Parent',
+      date: '2026-05-02',
+      dueDate: '',
+      createdAt: past,
+    });
+    await db.doc('homeworkData/hw_mismatch').set({
+      studentId: 'stu_1',
+      data: 'base64-mismatch',
+    });
+  });
+
+  const p1Db = parentCtx('parent_1').firestore(DATABASE_ID);
+  const p2Db = parentCtx('parent_2').firestore(DATABASE_ID);
+  const tDb = teacherCtx().firestore(DATABASE_ID);
+
+  // Parent CANNOT delete teacher-uploaded homeworkData for own child
+  await assertFails(p1Db.doc('homeworkData/hw_1').delete());
+
+  // Parent CANNOT delete orphaned homeworkData
+  await assertFails(p1Db.doc('homeworkData/hw_orphan').delete());
+
+  // Parent CANNOT delete homeworkData when linked homework belongs to another student
+  await assertFails(p1Db.doc('homeworkData/hw_mismatch').delete());
+
+  // Parent CANNOT delete another family's parent-uploaded homeworkData
+  await assertFails(p1Db.doc('homeworkData/hw_2').delete());
+
+  // Parent CAN batch-delete own parent-uploaded homework + homeworkData (mirrors AppVM.deleteHomework)
+  const b1 = p1Db.batch();
+  b1.delete(p1Db.doc('homework/hw_p1'));
+  b1.delete(p1Db.doc('homeworkData/hw_p1'));
+  await assertSucceeds(b1.commit());
+
+  // Parent CAN also delete own parent-uploaded homeworkData directly while homework doc exists
+  await assertSucceeds(p2Db.doc('homeworkData/hw_2').delete());
+
+  // Teacher CAN delete teacher-uploaded and orphaned homeworkData
+  await assertSucceeds(tDb.doc('homeworkData/hw_1').delete());
+  await assertSucceeds(tDb.doc('homeworkData/hw_orphan').delete());
+});
+
+

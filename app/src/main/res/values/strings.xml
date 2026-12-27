@@ -355,6 +355,8 @@
     <string name="fees_empty_parent">Payments confirmed by your teacher will appear here.</string>
     <string name="fees_receipt">Receipt</string>
     <string name="fees_delete_payment">Delete payment</string>
+    <string name="fees_delete_title">Delete payment?</string>
+    <string name="fees_delete_body">Remove %1$s recorded for %2$s on %3$s?</string>
     <string name="fees_load_more">Load more payments (%1$d remaining)</string>
     <string name="fees_dialog_title">Payment from %1$s</string>
     <string name="fees_amount_inr">Amount (₹)</string>
@@ -424,6 +426,8 @@
     <string name="hw_load_more">Load more homework</string>
     <string name="hw_open_action">Open %1$s</string>
     <string name="hw_delete_desc">Delete %1$s</string>
+    <string name="hw_delete_title">Delete homework?</string>
+    <string name="hw_delete_body">Permanently remove \"%1$s\" and its attached file?</string>
     <string name="hw_by_who">by %1$s</string>
 
     <!-- Announcements -->
@@ -435,6 +439,8 @@
     <string name="ann_to_audience">To: %1$s</string>
     <string name="ann_until_date">Until %1$s</string>
     <string name="ann_delete_desc">Delete %1$s</string>
+    <string name="ann_delete_title">Delete announcement?</string>
+    <string name="ann_delete_body">Remove \"%1$s\" for all recipients?</string>
     <string name="ann_load_more">Load older announcements</string>
     <string name="ann_title">Title</string>
     <string name="ann_message">Message</string>
