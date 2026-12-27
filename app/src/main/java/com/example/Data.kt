@@ -30,6 +30,13 @@ fun User.kidIds(): List<String> = if (allKids) children() else listOfNotNull(stu
 
 @Keep
 @IgnoreExtraProperties
+data class FeeChange(
+    val from: String = "",         // "yyyy-MM"
+    val fee: Double = 0.0
+)
+
+@Keep
+@IgnoreExtraProperties
 data class Student(
     @DocumentId
     val id: String = "",
@@ -38,6 +45,7 @@ data class Student(
     val joinDate: String = "",
     val endDate: String? = null,
     val monthlyFee: Double = 0.0,
+    val feeHistory: List<FeeChange> = emptyList(), // optional [{from: "yyyy-MM", fee}]
     val guardianName: String = "",
     val phone: String = "",
     val grade: String = "",

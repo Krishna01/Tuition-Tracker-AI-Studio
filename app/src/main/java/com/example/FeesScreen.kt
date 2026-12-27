@@ -7,16 +7,19 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Chat
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.outlined.Payments
 import androidx.compose.material.icons.outlined.PersonOff
+import androidx.compose.material.icons.outlined.Sms
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 
@@ -69,7 +72,7 @@ fun FeesScreen(vm: AppVM, user: User, go: (String) -> Unit) {
         }
         if (!teacher && user.allKids) {
             items(students.filter { it.id in user.children() }, key = { it.id }) { k ->
-                FeeSummary(k, pays, false, onRemind = {}, onPay = {})
+                FeeSummary(k, pays, false, onRemindSms = {}, onRemindWhatsApp = {})
             }
             item {
                 Text(
@@ -80,12 +83,13 @@ fun FeesScreen(vm: AppVM, user: User, go: (String) -> Unit) {
             }
         }
         if (student != null) item {
+            val dueNow = feeStat(student, pays).due
             FeeSummary(
                 student,
                 pays,
                 teacher,
-                onRemind = { sendReminder(ctx, student, feeStat(student, pays).due) },
-                onPay = { go("fees") }
+                onRemindSms = { sendReminder(ctx, student, dueNow) },
+                onRemindWhatsApp = { sendWhatsAppReminder(ctx, student, dueNow) }
             )
         }
         if (!teacher && student != null) item {
@@ -219,11 +223,19 @@ fun FeesScreen(vm: AppVM, user: User, go: (String) -> Unit) {
 }
 
 @Composable
-private fun FeeSummary(student: Student, pays: List<Payment>, teacher: Boolean, onRemind: () -> Unit, onPay: () -> Unit) {
+private fun FeeSummary(
+    student: Student,
+    pays: List<Payment>,
+    teacher: Boolean,
+    onRemindSms: () -> Unit,
+    onRemindWhatsApp: () -> Unit
+) {
     val f = feeStat(student, pays)
     val due = f.due.coerceAtLeast(0.0)
     val progress = if (f.expected <= 0) 1f else (f.paid / f.expected).toFloat().coerceIn(0f, 1f)
     val months = remember(student, pays) { runCatching { feeMonths(student, f.paid) }.getOrDefault(emptyList()) }
+    val curFee = remember(student) { currentMonthlyFee(student) }
+    val historyText = remember(student.feeHistory) { formatFeeHistorySummary(student.feeHistory) }
 
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -235,9 +247,16 @@ private fun FeeSummary(student: Student, pays: List<Payment>, teacher: Boolean, 
             )
             LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)))
             Text(
-                stringResource(R.string.fees_paid_of, inr(f.paid), inr(f.expected), inr(student.monthlyFee)),
+                stringResource(R.string.fees_paid_of, inr(f.paid), inr(f.expected), inr(curFee)),
                 style = MaterialTheme.typography.bodyMedium
             )
+            if (historyText.isNotBlank()) {
+                Text(
+                    stringResource(R.string.fees_history_summary, historyText),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             if (months.isNotEmpty()) {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     months.takeLast(8).forEach { (label, state) ->
@@ -249,10 +268,34 @@ private fun FeeSummary(student: Student, pays: List<Payment>, teacher: Boolean, 
                     }
                 }
             }
-            if (due > 0) {
-                if (teacher && student.phone.isNotBlank()) {
-                    OutlinedButton(onClick = onRemind, modifier = Modifier.defaultMinSize(minHeight = 48.dp)) {
-                        Text(stringResource(R.string.fees_send_sms))
+            if (due > 0 && teacher && student.phone.isNotBlank()) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onRemindSms,
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("sms_reminder_button"),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                    ) {
+                        Icon(Icons.Outlined.Sms, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.fees_send_sms), maxLines = 2)
+                    }
+                    FilledTonalButton(
+                        onClick = onRemindWhatsApp,
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("whatsapp_reminder_button"),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                    ) {
+                        Icon(Icons.AutoMirrored.Outlined.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.fees_send_whatsapp), maxLines = 2)
                     }
                 }
             }

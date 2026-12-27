@@ -43,14 +43,16 @@ class UtilTest {
         dob: String = "",
         joinDate: String = YearMonthKey.now().isoDay(1),
         endDate: String? = null,
-        monthlyFee: Double = 1000.0
+        monthlyFee: Double = 1000.0,
+        feeHistory: List<FeeChange> = emptyList()
     ) = Student(
         id = id,
         name = name,
         dob = dob,
         joinDate = joinDate,
         endDate = endDate,
-        monthlyFee = monthlyFee
+        monthlyFee = monthlyFee,
+        feeHistory = feeHistory
     )
 
     private fun resetBoundaryMillis(batchTime: String): Long {
@@ -278,4 +280,166 @@ class UtilTest {
         val narrow = upcomingBirthdays(listOf(inFive, inTwo), days = 3)
         assertEquals(listOf("s2"), narrow.map { it.first.id })
     }
+
+    // ---------- feeHistory ----------
+
+    @Test
+    fun feeHistory_appliesOldFeeToEarlierMonthsAndNewFeeFromEffectiveMonth() {
+        val s = student(
+            id = "s1",
+            joinDate = "2026-01-01",
+            endDate = "2026-06-30",
+            monthlyFee = 1500.0,
+            feeHistory = listOf(
+                FeeChange(from = "2026-01", fee = 1000.0),
+                FeeChange(from = "2026-04", fee = 1500.0)
+            )
+        )
+        // Jan-Mar: 3 * 1000 = 3000; Apr-Jun: 3 * 1500 = 4500 -> 7500 total
+        val stat = feeStat(s, listOf(Payment(studentId = "s1", date = "2026-04-05", amount = 3500.0)), asOf = YearMonthKey(2026, 6))
+        assertEquals(6, stat.months)
+        assertEquals(7500.0, stat.expected, 0.001)
+        assertEquals(3500.0, stat.paid, 0.001)
+        assertEquals(4000.0, stat.due, 0.001)
+
+        // 3500 covers Jan (1000), Feb (1000), Mar (1000), and 500 of Apr (1500) -> PART
+        val states = feeMonths(s, paid = 3500.0, asOf = YearMonthKey(2026, 6)).map { it.second }
+        assertEquals(listOf("PAID", "PAID", "PAID", "PART", "DUE", "DUE"), states)
+    }
+
+    @Test
+    fun feeHistory_withoutHistoryFallsBackToMonthlyFeeAndFutureChangeKeepsCurrentFee() {
+        val legacy = student(joinDate = "2026-01-01", monthlyFee = 1200.0)
+        assertEquals(1200.0, feeForMonth(legacy, YearMonthKey(2026, 3)), 0.001)
+        assertEquals(3600.0, feeStat(legacy, emptyList(), asOf = YearMonthKey(2026, 3)).expected, 0.001)
+
+        val scheduled = student(
+            joinDate = "2026-01-01",
+            monthlyFee = 2000.0,
+            feeHistory = listOf(
+                FeeChange(from = "2026-01", fee = 1000.0),
+                FeeChange(from = "2027-01", fee = 2000.0)
+            )
+        )
+        assertEquals(1000.0, currentMonthlyFee(scheduled, asOf = YearMonthKey(2026, 12)), 0.001)
+        assertEquals(2000.0, currentMonthlyFee(scheduled, asOf = YearMonthKey(2027, 1)), 0.001)
+    }
+
+    @Test
+    fun feeHistory_beforeFirstEntryFallsBackToMonthlyFee() {
+        val s = student(
+            joinDate = "2026-01-01",
+            monthlyFee = 1000.0,
+            feeHistory = listOf(FeeChange(from = "2026-04", fee = 1500.0))
+        )
+        assertEquals(1000.0, feeForMonth(s, YearMonthKey(2026, 2)), 0.001)
+        assertEquals(1500.0, feeForMonth(s, YearMonthKey(2026, 4)), 0.001)
+    }
+
+    @Test
+    fun applyFeeChange_seedsJoinMonthReplacesSameMonthAndNormalizes() {
+        val first = applyFeeChange(
+            existing = emptyList(),
+            joinDate = "2026-01-15",
+            oldFee = 1000.0,
+            newFee = 1200.0,
+            effectiveFrom = "2026-04"
+        )
+        assertEquals(
+            listOf(FeeChange("2026-01", 1000.0), FeeChange("2026-04", 1200.0)),
+            first
+        )
+
+        val revised = applyFeeChange(
+            existing = first,
+            joinDate = "2026-01-15",
+            oldFee = 1200.0,
+            newFee = 1350.0,
+            effectiveFrom = "2026-04"
+        )
+        assertEquals(
+            listOf(FeeChange("2026-01", 1000.0), FeeChange("2026-04", 1350.0)),
+            revised
+        )
+
+        val normalized = normalizeFeeHistory(
+            listOf(
+                FeeChange("2026-06", 1500.0),
+                FeeChange("bad", 999.0),
+                FeeChange("2026-02", -50.0),
+                FeeChange("2026-01", 1000.0),
+                FeeChange("2026-06", 1600.0)
+            )
+        )
+        assertEquals(
+            listOf(FeeChange("2026-01", 1000.0), FeeChange("2026-06", 1600.0)),
+            normalized
+        )
+        assertEquals("2026-01:1000; 2026-06:1600", formatFeeHistoryCsv(normalized))
+    }
+
+    // ---------- WhatsApp reminder helpers ----------
+
+    @Test
+    fun whatsAppPhone_adds91ToTenDigitNumbersAndHandlesPrefixes() {
+        assertEquals("919876543210", whatsAppPhone("9876543210"))
+        assertEquals("919876543210", whatsAppPhone("98765 43210"))
+        assertEquals("919876543210", whatsAppPhone("09876543210"))
+        assertEquals("919876543210", whatsAppPhone("+91 98765-43210"))
+        assertEquals("14155550199", whatsAppPhone("+1 415 555 0199"))
+        assertNull(whatsAppPhone("12345"))
+        assertNull(whatsAppPhone(""))
+    }
+
+    @Test
+    fun whatsAppReminderUrl_encodesMessageAndValidatesPhone() {
+        val url = whatsAppReminderUrl("9876543210", "Fee pending ₹1,500 for Aarav!")
+        assertNotNull(url)
+        assertTrue(url!!.startsWith("https://wa.me/919876543210?text="))
+        assertTrue(!url.contains(" "))
+        assertTrue(url.contains("%20"))
+        assertTrue(url.contains("%E2%82%B9"))
+        assertNull(whatsAppReminderUrl("123", "Hello"))
+    }
+
+    // ---------- monthlySummary ----------
+
+    @Test
+    fun monthlySummary_computesCollectedPendingTodayWithFeeHistoryAndAttendancePct() {
+        val s1 = student(
+            id = "s1",
+            joinDate = "2026-01-01",
+            monthlyFee = 1500.0,
+            feeHistory = listOf(
+                FeeChange("2026-01", 1000.0),
+                FeeChange("2026-03", 1500.0)
+            )
+        )
+        val s2 = student(id = "s2", joinDate = "2026-02-01", monthlyFee = 2000.0)
+        // As of 2026-04: s1 expected = 1000+1000+1500+1500 = 5000; s2 expected = 3*2000 = 6000
+        val pays = listOf(
+            Payment(id = "p1", studentId = "s1", date = "2026-03-10", amount = 2500.0),
+            Payment(id = "p2", studentId = "s2", date = "2026-03-15", amount = 6500.0), // overpaid by 500
+            Payment(id = "p3", studentId = "s1", date = "2026-04-02", amount = 500.0)
+        )
+        val att = listOf(
+            Attendance(id = "a1", studentId = "s1", date = "2026-03-01", present = true),
+            Attendance(id = "a2", studentId = "s1", date = "2026-03-02", present = false),
+            Attendance(id = "a3", studentId = "s2", date = "2026-03-01", present = true),
+            Attendance(id = "a4", studentId = "s2", date = "2026-04-01", present = false)
+        )
+
+        val march = monthlySummary(YearMonthKey(2026, 3), listOf(s1, s2), pays, att, asOf = YearMonthKey(2026, 4))
+        assertEquals(9000.0, march.collected, 0.001)
+        // s1 pending = 5000 - 3000 = 2000; s2 overpaid so clamped to 0 -> total 2000
+        assertEquals(2000.0, march.pendingToday, 0.001)
+        assertEquals(2, march.presentCount)
+        assertEquals(3, march.attendanceTotal)
+        assertEquals(66, march.attendancePct)
+
+        val feb = monthlySummary(YearMonthKey(2026, 2), listOf(s1, s2), pays, att, asOf = YearMonthKey(2026, 4))
+        assertEquals(0.0, feb.collected, 0.001)
+        assertNull(feb.attendancePct)
+    }
 }
+

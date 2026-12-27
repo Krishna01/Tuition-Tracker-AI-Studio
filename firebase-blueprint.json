@@ -33,6 +33,18 @@
         "joinDate": { "type": "string", "maxLength": 16 },
         "endDate": { "type": ["string", "null"], "maxLength": 16 },
         "monthlyFee": { "type": "number", "minimum": 0 },
+        "feeHistory": {
+          "type": "array",
+          "maxItems": 60,
+          "items": {
+            "type": "object",
+            "properties": {
+              "from": { "type": "string", "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$" },
+              "fee": { "type": "number", "minimum": 0 }
+            },
+            "required": ["from", "fee"]
+          }
+        },
         "guardianName": { "type": "string", "maxLength": 120 },
         "phone": { "type": "string", "maxLength": 32 },
         "grade": { "type": "string", "maxLength": 40 },

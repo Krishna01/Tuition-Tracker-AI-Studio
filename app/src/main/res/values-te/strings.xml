@@ -510,4 +510,28 @@
     <string name="account_deleted_msg">మీ ఖాతా తొలగించబడింది.</string>
     <string name="account_delete_wrong_account">దయచేసి మీరు ప్రస్తుతం సైన్ ఇన్ చేసిన అదే Google ఖాతాను ఎంచుకోండి.</string>
     <string name="account_delete_failed">మీ ఖాతాను తొలగించలేకపోయాము. దయచేసి మళ్లీ ప్రయత్నించండి.</string>
+
+    <!-- Fee history, WhatsApp reminder & Monthly summary -->
+    <string name="student_fee_history_label">ఫీజు చరిత్ర</string>
+    <string name="student_fee_change_title">ఫీజు మార్చబడింది</string>
+    <string name="student_fee_change_body">ఫీజు %1$s నుండి %2$s కి మార్చబడింది. కొత్త ఫీజు ఏ నెల నుండి ప్రారంభమవుతుంది? మునుపటి నెలలకు పాత ఫీజు కొనసాగుతుంది.</string>
+    <string name="student_fee_change_confirm">వర్తింపజేసి సేవ్ చేయండి</string>
+    <string name="fees_history_summary">ఫీజు చరిత్ర: %1$s</string>
+    <string name="receipt_fee_for_month">%1$s నెల ఫీజు</string>
+    <string name="receipt_fee_history">ఫీజు చరిత్ర</string>
+    <string name="month_picker_title">నెలను ఎంచుకోండి</string>
+    <string name="month_picker_prev_year">మునుపటి సంవత్సరం</string>
+    <string name="month_picker_next_year">తదుపరి సంవత్సరం</string>
+    <string name="fees_send_whatsapp">WhatsApp రిమైండర్</string>
+    <string name="err_no_whatsapp_app">WhatsApp ఇన్‌స్టాల్ చేయబడలేదు</string>
+    <string name="err_invalid_phone">సరైన ఫోన్ నంబర్ నమోదు చేయండి</string>
+    <string name="summary_title">నెలవారీ సారాంశం</string>
+    <string name="summary_collected">వసూలైన మొత్తం</string>
+    <string name="summary_pending_today">ఈరోజు పెండింగ్</string>
+    <string name="summary_attendance">హాజరు</string>
+    <string name="summary_attendance_ratio">%1$d / %2$d నమోదు</string>
+    <string name="summary_no_attendance">రికార్డులు లేవు</string>
+    <string name="summary_prev_month">మునుపటి నెల</string>
+    <string name="summary_next_month">తదుపరి నెల</string>
+    <string name="summary_pick_month_desc">సారాంశం కోసం నెలను ఎంచుకోండి</string>
 </resources>

@@ -25,23 +25,25 @@ fun AppVM.saveStudent(s: Student) = io("students") {
     val ref = if (s.id.isBlank()) db.collection("students").document() else db.collection("students").document(s.id)
     val code = if (s.parentCode.isBlank()) genCode() else s.parentCode
     val b = db.batch()
-    b.set(
-        ref,
-        mapOf(
-            "name" to s.name,
-            "dob" to s.dob,
-            "joinDate" to s.joinDate,
-            "endDate" to s.endDate,
-            "monthlyFee" to s.monthlyFee,
-            "guardianName" to s.guardianName,
-            "phone" to s.phone,
-            "grade" to s.grade,
-            "subjects" to s.subjects,
-            "notes" to s.notes,
-            "parentCode" to code,
-            "batchTime" to s.batchTime
-        )
+    val data = mutableMapOf<String, Any?>(
+        "name" to s.name,
+        "dob" to s.dob,
+        "joinDate" to s.joinDate,
+        "endDate" to s.endDate,
+        "monthlyFee" to s.monthlyFee,
+        "guardianName" to s.guardianName,
+        "phone" to s.phone,
+        "grade" to s.grade,
+        "subjects" to s.subjects,
+        "notes" to s.notes,
+        "parentCode" to code,
+        "batchTime" to s.batchTime
     )
+    val cleanHistory = normalizeFeeHistory(s.feeHistory)
+    if (cleanHistory.isNotEmpty()) {
+        data["feeHistory"] = cleanHistory.map { mapOf("from" to it.from, "fee" to it.fee) }
+    }
+    b.set(ref, data)
     b.set(db.collection("codes").document(code), mapOf("studentId" to ref.id))
     b.commit().await()
 }

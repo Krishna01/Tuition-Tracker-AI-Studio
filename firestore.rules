@@ -44,16 +44,33 @@ service cloud.firestore {
       return v is string && v.size() <= maxLen;
     }
 
+    function isValidFeeEntry(e) {
+      return e is map
+        && e.keys().hasAll(['from', 'fee'])
+        && e.keys().hasOnly(['from', 'fee'])
+        && e.from is string
+        && e.from.matches('^[0-9]{4}-(0[1-9]|1[0-2])$')
+        && e.fee is number
+        && e.fee >= 0
+        && e.fee <= 10000000;
+    }
+
     function isValidStudent(d) {
       return d.keys().hasAll(['name', 'joinDate', 'monthlyFee'])
         && d.keys().hasOnly([
-          'name', 'dob', 'joinDate', 'endDate', 'monthlyFee',
+          'name', 'dob', 'joinDate', 'endDate', 'monthlyFee', 'feeHistory',
           'guardianName', 'phone', 'grade', 'subjects', 'notes', 'parentCode', 'batchTime'
         ])
         && isBoundedString(d.name, 120) && d.name.size() > 0
         && isBoundedString(d.joinDate, 16) && d.joinDate.size() > 0
         && (d.get('endDate', null) == null || isBoundedString(d.endDate, 16))
         && d.monthlyFee is number && d.monthlyFee >= 0 && d.monthlyFee <= 10000000
+        && (!('feeHistory' in d)
+            || (d.feeHistory is list
+                && d.feeHistory.size() <= 60
+                && (d.feeHistory.size() == 0
+                    || (isValidFeeEntry(d.feeHistory[0])
+                        && isValidFeeEntry(d.feeHistory[d.feeHistory.size() - 1])))))
         && isBoundedString(d.get('dob', ''), 16)
         && isBoundedString(d.get('guardianName', ''), 120)
         && isBoundedString(d.get('phone', ''), 32)

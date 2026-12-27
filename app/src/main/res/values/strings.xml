@@ -510,4 +510,28 @@
     <string name="account_deleted_msg">Your account has been deleted.</string>
     <string name="account_delete_wrong_account">Please choose the same Google account you are currently signed in with.</string>
     <string name="account_delete_failed">Could not delete your account. Please try again.</string>
+
+    <!-- Fee history, WhatsApp reminder & Monthly summary -->
+    <string name="student_fee_history_label">Fee history</string>
+    <string name="student_fee_change_title">Fee changed</string>
+    <string name="student_fee_change_body">Fee changed from %1$s to %2$s. Which month does the new fee start from? Earlier months keep the old fee.</string>
+    <string name="student_fee_change_confirm">Apply &amp; save</string>
+    <string name="fees_history_summary">Fee history: %1$s</string>
+    <string name="receipt_fee_for_month">Fee for %1$s</string>
+    <string name="receipt_fee_history">Fee history</string>
+    <string name="month_picker_title">Choose month</string>
+    <string name="month_picker_prev_year">Previous year</string>
+    <string name="month_picker_next_year">Next year</string>
+    <string name="fees_send_whatsapp">WhatsApp reminder</string>
+    <string name="err_no_whatsapp_app">WhatsApp is not installed</string>
+    <string name="err_invalid_phone">Enter a valid phone number</string>
+    <string name="summary_title">Monthly summary</string>
+    <string name="summary_collected">Collected</string>
+    <string name="summary_pending_today">Pending today</string>
+    <string name="summary_attendance">Attendance</string>
+    <string name="summary_attendance_ratio">%1$d / %2$d marked</string>
+    <string name="summary_no_attendance">No records</string>
+    <string name="summary_prev_month">Previous month</string>
+    <string name="summary_next_month">Next month</string>
+    <string name="summary_pick_month_desc">Choose month for summary</string>
 </resources>

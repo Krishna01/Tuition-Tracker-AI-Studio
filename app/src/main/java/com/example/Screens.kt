@@ -84,7 +84,7 @@ fun Dashboard(vm: AppVM, user: User, go: (String) -> Unit) {
         if (err != null) ErrorBanner(err, onRetry = { vm.retrySync() })
         Text(stringResource(R.string.dash_hello, user.name), style = MaterialTheme.typography.headlineSmall)
         if (user.role == "TEACHER") {
-            TeacherHome(students, pays, att, presence, claims, go)
+            TeacherHome(vm, students, pays, att, presence, claims, go)
         } else {
             ChildPicker(vm, user, students, showAddWhenSingle = true)
             ParentHome(vm, user, students, pays, att, presence, chats, anns, hw, go)
@@ -132,6 +132,7 @@ private fun ShortcutTile(
 
 @Composable
 private fun TeacherHome(
+    vm: AppVM,
     students: List<Student>,
     pays: List<Payment>,
     att: List<Attendance>,
@@ -200,8 +201,9 @@ private fun TeacherHome(
     }
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         StatCard(stringResource(R.string.dash_fees_received), inr(pays.sumOf { it.amount }), Modifier.weight(1f))
-        StatCard(stringResource(R.string.dash_fees_pending), inr(stats.sumOf { it.due }.coerceAtLeast(0.0)), Modifier.weight(1f))
+        StatCard(stringResource(R.string.dash_fees_pending), inr(stats.sumOf { it.due.coerceAtLeast(0.0) }), Modifier.weight(1f))
     }
+    MonthlySummaryCard(vm, students, pays, att)
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp)) {
             Text(stringResource(R.string.dash_fee_trend_title), style = MaterialTheme.typography.titleMedium)
@@ -596,6 +598,7 @@ fun StudentForm(vm: AppVM, id: String?, done: () -> Unit) {
     var notes by remember(id) { mutableStateOf(ex?.notes ?: "") }
     var err by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var pendingFeeChange by remember { mutableStateOf<Double?>(null) }
     val fw = Modifier.fillMaxWidth()
 
     Column(
@@ -619,6 +622,13 @@ fun StudentForm(vm: AppVM, id: String?, done: () -> Unit) {
                 fee, { fee = it }, label = { Text(stringResource(R.string.student_fee_per_month)) }, modifier = fw, singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
             )
+            if (ex != null && ex.feeHistory.isNotEmpty()) {
+                Text(
+                    "${stringResource(R.string.student_fee_history_label)}: ${formatFeeHistorySummary(ex.feeHistory)}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
         FormSection(stringResource(R.string.student_section_guardian)) {
             OutlinedTextField(guardian, { guardian = it }, label = { Text(stringResource(R.string.student_guardian_name)) }, modifier = fw, singleLine = true)
@@ -665,8 +675,12 @@ fun StudentForm(vm: AppVM, id: String?, done: () -> Unit) {
                 val f = fee.toDoubleOrNull()
                 when {
                     name.isBlank() -> err = ctx.getString(R.string.student_err_name)
-                    f == null -> err = ctx.getString(R.string.student_err_fee)
+                    f == null || f < 0.0 -> err = ctx.getString(R.string.student_err_fee)
                     end.isNotBlank() && end < join -> err = ctx.getString(R.string.student_err_end_date)
+                    ex != null && kotlin.math.abs(f - ex.monthlyFee) > 0.001 -> {
+                        err = null
+                        pendingFeeChange = f
+                    }
                     else -> {
                         vm.saveStudent(
                             Student(
@@ -676,6 +690,7 @@ fun StudentForm(vm: AppVM, id: String?, done: () -> Unit) {
                                 joinDate = join,
                                 endDate = end.ifBlank { null },
                                 monthlyFee = f,
+                                feeHistory = ex?.feeHistory ?: emptyList(),
                                 guardianName = guardian.trim(),
                                 phone = phone.trim(),
                                 grade = grade.trim(),
@@ -714,6 +729,47 @@ fun StudentForm(vm: AppVM, id: String?, done: () -> Unit) {
                 ) { Text(stringResource(R.string.common_cancel)) }
             }
         )
+    }
+    pendingFeeChange?.let { newFee ->
+        if (ex != null) {
+            MonthPickerDialog(
+                title = stringResource(R.string.student_fee_change_title),
+                message = stringResource(R.string.student_fee_change_body, inr(ex.monthlyFee), inr(newFee)),
+                initialMonth = YearMonthKey.now(),
+                maxMonth = null,
+                confirmLabel = stringResource(R.string.student_fee_change_confirm),
+                onConfirm = { effMonth ->
+                    val nextHistory = applyFeeChange(
+                        existing = ex.feeHistory,
+                        joinDate = join,
+                        oldFee = ex.monthlyFee,
+                        newFee = newFee,
+                        effectiveFrom = effMonth.toString()
+                    )
+                    vm.saveStudent(
+                        Student(
+                            id = ex.id,
+                            name = name.trim(),
+                            dob = dob,
+                            joinDate = join,
+                            endDate = end.ifBlank { null },
+                            monthlyFee = newFee,
+                            feeHistory = nextHistory,
+                            guardianName = guardian.trim(),
+                            phone = phone.trim(),
+                            grade = grade.trim(),
+                            subjects = subjects.trim(),
+                            notes = notes.trim(),
+                            parentCode = ex.parentCode,
+                            batchTime = batch
+                        )
+                    )
+                    pendingFeeChange = null
+                    done()
+                },
+                onDismiss = { pendingFeeChange = null }
+            )
+        }
     }
 }
 
@@ -796,7 +852,7 @@ fun Profile(vm: AppVM, user: User) {
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            QuickStat(stringResource(R.string.profile_fee_month), inr(s.monthlyFee), Modifier.weight(1f))
+            QuickStat(stringResource(R.string.profile_fee_month), inr(currentMonthlyFee(s)), Modifier.weight(1f))
             QuickStat(stringResource(R.string.profile_pending), inr(due), Modifier.weight(1f), warn = due > 0)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

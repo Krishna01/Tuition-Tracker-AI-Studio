@@ -16,6 +16,7 @@
 
 # Explicit keep for Firestore model classes and their public fields/getters/setters.
 -keepclassmembers class com.example.User { *; }
+-keepclassmembers class com.example.FeeChange { *; }
 -keepclassmembers class com.example.Student { *; }
 -keepclassmembers class com.example.Attendance { *; }
 -keepclassmembers class com.example.Payment { *; }

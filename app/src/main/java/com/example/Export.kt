@@ -106,11 +106,25 @@ object Export {
         y += 6f
         c.drawLine(40f, y, 555f, y, line); y += 28f
         c.drawText(ctx.getString(R.string.receipt_account_summary, today()), 40f, y, bold); y += 26f
-        listOf(
-            ctx.getString(R.string.receipt_fee_month) to rs(s.monthlyFee),
-            ctx.getString(R.string.receipt_pending) to rs(fee.due.coerceAtLeast(0.0))
-        ).forEach { (k, v) -> c.drawText("$k:", 40f, y, bold); c.drawText(v, 200f, y, body); y += 26f }
-        y += 40f
+        val paymentYm = YearMonthKey.fromIso(p.date) ?: YearMonthKey.now()
+        val currentFee = currentMonthlyFee(s)
+        val paymentMonthFee = feeForMonth(s, paymentYm)
+        val summaryRows = buildList {
+            add(ctx.getString(R.string.receipt_fee_month) to rs(currentFee))
+            if (s.feeHistory.isNotEmpty() && kotlin.math.abs(paymentMonthFee - currentFee) > 0.001) {
+                add(ctx.getString(R.string.receipt_fee_for_month, formatMonthYear(paymentYm.toString())) to rs(paymentMonthFee))
+            }
+            add(ctx.getString(R.string.receipt_pending) to rs(fee.due.coerceAtLeast(0.0)))
+        }
+        summaryRows.forEach { (k, v) -> c.drawText("$k:", 40f, y, bold); c.drawText(v, 200f, y, body); y += 26f }
+        if (s.feeHistory.isNotEmpty()) {
+            val histLine = normalizeFeeHistory(s.feeHistory)
+                .joinToString(" -> ") { "${formatMonthYear(it.from)}: ${rs(it.fee)}" }
+            val smallPaint = Paint().apply { textSize = 11f; color = 0xFF666666.toInt() }
+            c.drawText("${ctx.getString(R.string.receipt_fee_history)}: $histLine", 40f, y, smallPaint)
+            y += 22f
+        }
+        y += 30f
         c.drawText(ctx.getString(R.string.receipt_thank_you), 40f, y, body)
         c.drawLine(380f, y + 20f, 555f, y + 20f, line)
         c.drawText(ctx.getString(R.string.receipt_signature), 380f, y + 36f, Paint().apply { textSize = 11f; color = 0xFF666666.toInt() })
@@ -165,12 +179,13 @@ fun ExportScreen(vm: AppVM) {
             Export.csv(
                 ctx,
                 "students_${today()}.csv",
-                listOf("Name", "DOB", "Joining date", "Ending date", "Fee per month", "Guardian", "Phone", "Class", "Subjects", "Total paid", "Pending", "Notes"),
+                listOf("Name", "DOB", "Joining date", "Ending date", "Fee per month", "Guardian", "Phone", "Class", "Subjects", "Total paid", "Pending", "Notes", "Fee history"),
                 students.map { s ->
                     val f = feeStat(s, pays)
                     listOf(
-                        s.name, s.dob, s.joinDate, s.endDate ?: "", s.monthlyFee.toString(), s.guardianName, s.phone,
-                        s.grade, s.subjects, f.paid.toString(), f.due.coerceAtLeast(0.0).toString(), s.notes
+                        s.name, s.dob, s.joinDate, s.endDate ?: "", currentMonthlyFee(s).toString(), s.guardianName, s.phone,
+                        s.grade, s.subjects, f.paid.toString(), f.due.coerceAtLeast(0.0).toString(), s.notes,
+                        formatFeeHistoryCsv(s.feeHistory)
                     )
                 }
             )

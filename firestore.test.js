@@ -873,4 +873,74 @@ test('parent can delete homeworkData only for own child parent-uploaded homework
   await assertSucceeds(tDb.doc('homeworkData/hw_orphan').delete());
 });
 
+test('student feeHistory validation allows valid history, preserves legacy docs, and blocks tampering', async () => {
+  await seedTwoFamilies();
+  const tDb = teacherCtx().firestore(DATABASE_ID);
+  const pDb = parentCtx('parent_1').firestore(DATABASE_ID);
 
+  // Legacy student without feeHistory still updates cleanly
+  await assertSucceeds(tDb.doc('students/stu_1').update({ monthlyFee: 1600 }));
+
+  // Valid feeHistory succeeds
+  await assertSucceeds(tDb.doc('students/stu_1').update({
+    monthlyFee: 1800,
+    feeHistory: [
+      { from: '2026-01', fee: 1500 },
+      { from: '2026-05', fee: 1800 },
+    ],
+  }));
+
+  // Empty feeHistory list succeeds
+  await assertSucceeds(tDb.doc('students/stu_2').update({
+    feeHistory: [],
+  }));
+
+  // Invalid month format rejected
+  await assertFails(tDb.doc('students/stu_1').update({
+    feeHistory: [{ from: '2026-13', fee: 1800 }],
+  }));
+  await assertFails(tDb.doc('students/stu_1').update({
+    feeHistory: [{ from: '2026-05-01', fee: 1800 }],
+  }));
+
+  // Negative fee rejected
+  await assertFails(tDb.doc('students/stu_1').update({
+    feeHistory: [{ from: '2026-05', fee: -100 }],
+  }));
+
+  // Extra unexpected keys rejected
+  await assertFails(tDb.doc('students/stu_1').update({
+    feeHistory: [{ from: '2026-05', fee: 1800, note: 'bad' }],
+  }));
+
+  // More than 60 entries rejected
+  const tooMany = Array.from({ length: 61 }, (_, i) => ({
+    from: `${2020 + Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}`,
+    fee: 1000,
+  }));
+  await assertFails(tDb.doc('students/stu_1').update({ feeHistory: tooMany }));
+
+  // Parent CANNOT modify feeHistory
+  await assertFails(pDb.doc('students/stu_1').update({
+    feeHistory: [{ from: '2026-01', fee: 0 }],
+  }));
+});
+
+test('teacher monthly summary attendance range query succeeds and parent is denied', async () => {
+  await seedTwoFamilies();
+  const tDb = teacherCtx().firestore(DATABASE_ID);
+  const pDb = parentCtx('parent_1').firestore(DATABASE_ID);
+
+  await assertSucceeds(
+    tDb.collection('attendance')
+      .where('date', '>=', '2026-05-01')
+      .where('date', '<=', '2026-05-31')
+      .get()
+  );
+  await assertFails(
+    pDb.collection('attendance')
+      .where('date', '>=', '2026-05-01')
+      .where('date', '<=', '2026-05-31')
+      .get()
+  );
+});

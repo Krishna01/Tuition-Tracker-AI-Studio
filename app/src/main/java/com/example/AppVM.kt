@@ -93,9 +93,12 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     internal var _attendanceCutoff: String = daysAgoIso(ATTENDANCE_WINDOW_DAYS)
     internal var recentAttendanceByKey = mutableMapOf<String, List<Attendance>>()
     internal val attendanceMonthCache = mutableMapOf<String, List<Attendance>>()
+    internal val attendanceSummaryMonthCache = mutableMapOf<String, List<Attendance>>()
     internal val attendanceDateCache = mutableMapOf<String, List<Attendance>>()
     val loadingAttendanceHistory = MutableStateFlow(false)
     val attendanceHistoryError = MutableStateFlow<String?>(null)
+    val loadingSummaryAttendance = MutableStateFlow(false)
+    val summaryAttendanceError = MutableStateFlow<String?>(null)
     val loadingExportAttendance = MutableStateFlow(false)
 
     // Windowed recent live payments + one-shot historical payments (immutable in rules)
@@ -332,10 +335,13 @@ class AppVM(app: Application) : AndroidViewModel(app) {
 
         recentAttendanceByKey.clear()
         attendanceMonthCache.clear()
+        attendanceSummaryMonthCache.clear()
         attendanceDateCache.clear()
         attendanceSettled.clear()
         loadingAttendanceHistory.value = false
         attendanceHistoryError.value = null
+        loadingSummaryAttendance.value = false
+        summaryAttendanceError.value = null
 
         recentPaymentsByKey.clear()
         historicalPaymentsByKey.clear()

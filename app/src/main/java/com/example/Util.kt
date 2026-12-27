@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import com.google.firebase.Timestamp
+import java.net.URLEncoder
 import java.text.DateFormatSymbols
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -103,6 +104,15 @@ data class YearMonthKey(val year: Int, val month: Int) : Comparable<YearMonthKey
             val p = parseIsoDate(iso) ?: return null
             return YearMonthKey(p.first, p.second)
         }
+
+        fun fromIsoMonth(ym: String): YearMonthKey? {
+            val parts = ym.trim().split("-")
+            if (parts.size != 2 || parts[0].length != 4 || parts[1].length != 2) return null
+            val y = parts[0].toIntOrNull() ?: return null
+            val m = parts[1].toIntOrNull() ?: return null
+            if (y < 1900 || m !in 1..12) return null
+            return YearMonthKey(y, m)
+        }
     }
 }
 
@@ -161,37 +171,158 @@ private fun utcMillisToIso(millis: Long): String {
 
 fun inr(v: Double): String = "₹" + String.format(Locale.getDefault(), "%,.0f", v)
 
-fun monthsBetween(join: String, end: String?): Int {
-    val j = YearMonthKey.fromIso(join) ?: return 0
-    val now = YearMonthKey.now()
-    val e = end?.takeIf { it.isNotBlank() }?.let { YearMonthKey.fromIso(it) }
-    val last = if (e != null && e.isBefore(now)) e else now
-    if (last.isBefore(j)) return 0
-    return (last.year - j.year) * 12 + (last.month - j.month) + 1
+fun normalizeFeeHistory(history: List<FeeChange>): List<FeeChange> =
+    history.mapNotNull { entry ->
+        val ym = YearMonthKey.fromIsoMonth(entry.from) ?: return@mapNotNull null
+        if (entry.fee < 0.0 || entry.fee.isNaN() || entry.fee.isInfinite()) return@mapNotNull null
+        FeeChange(from = ym.toString(), fee = entry.fee)
+    }.associateBy { it.from }.values.sortedBy { it.from }
+
+/**
+ * Applies a fee change starting at [effectiveFrom] ("yyyy-MM").
+ * Earlier months keep the previous fee (seeding joinDate with [oldFee] when history was empty).
+ */
+fun applyFeeChange(
+    existing: List<FeeChange>,
+    joinDate: String,
+    oldFee: Double,
+    newFee: Double,
+    effectiveFrom: String
+): List<FeeChange> {
+    val effYm = YearMonthKey.fromIsoMonth(effectiveFrom) ?: return normalizeFeeHistory(existing)
+    val effStr = effYm.toString()
+    val joinStr = YearMonthKey.fromIso(joinDate)?.toString()
+    val base = normalizeFeeHistory(existing).ifEmpty {
+        if (joinStr != null && joinStr < effStr) listOf(FeeChange(joinStr, oldFee))
+        else emptyList()
+    }
+    return (base.filter { it.from < effStr } + FeeChange(effStr, newFee)).sortedBy { it.from }
 }
+
+/** Fee applicable for a specific [month]; falls back to [Student.monthlyFee] if no earlier entry exists. */
+fun feeForMonth(s: Student, month: YearMonthKey): Double {
+    val history = normalizeFeeHistory(s.feeHistory)
+    if (history.isEmpty()) return s.monthlyFee
+    val key = month.toString()
+    return history.lastOrNull { it.from <= key }?.fee ?: s.monthlyFee
+}
+
+fun currentMonthlyFee(s: Student, asOf: YearMonthKey = YearMonthKey.now()): Double =
+    feeForMonth(s, asOf)
+
+fun formatMonthYear(ym: String): String =
+    YearMonthKey.fromIsoMonth(ym)?.let { "${it.shortMonthName()} ${it.year}" } ?: ym
+
+fun formatFeeHistorySummary(history: List<FeeChange>): String =
+    normalizeFeeHistory(history).joinToString(" → ") { "${formatMonthYear(it.from)}: ${inr(it.fee)}" }
+
+fun formatFeeHistoryCsv(history: List<FeeChange>): String =
+    normalizeFeeHistory(history).joinToString("; ") { entry ->
+        val feeText = if (entry.fee % 1.0 == 0.0) entry.fee.toLong().toString() else entry.fee.toString()
+        "${entry.from}:$feeText"
+    }
+
+fun activeMonthKeys(join: String, end: String?, asOf: YearMonthKey = YearMonthKey.now()): List<YearMonthKey> {
+    val j = YearMonthKey.fromIso(join) ?: return emptyList()
+    val e = end?.takeIf { it.isNotBlank() }?.let { YearMonthKey.fromIso(it) }
+    val last = if (e != null && e.isBefore(asOf)) e else asOf
+    if (last.isBefore(j)) return emptyList()
+    val out = mutableListOf<YearMonthKey>()
+    var cur = j
+    while (!cur.isAfter(last)) {
+        out += cur
+        cur = cur.plusMonths(1)
+    }
+    return out
+}
+
+fun monthsBetween(join: String, end: String?, asOf: YearMonthKey = YearMonthKey.now()): Int =
+    activeMonthKeys(join, end, asOf).size
 
 data class FeeStat(val months: Int, val expected: Double, val paid: Double) {
     val due: Double get() = expected - paid
 }
 
-fun feeStat(s: Student, pays: List<Payment>): FeeStat {
-    val m = monthsBetween(s.joinDate, s.endDate)
-    return FeeStat(m, m * s.monthlyFee, pays.filter { it.studentId == s.id }.sumOf { it.amount })
+fun feeStat(s: Student, pays: List<Payment>, asOf: YearMonthKey = YearMonthKey.now()): FeeStat {
+    val months = activeMonthKeys(s.joinDate, s.endDate, asOf)
+    val expected = months.sumOf { feeForMonth(s, it) }
+    return FeeStat(months.size, expected, pays.filter { it.studentId == s.id }.sumOf { it.amount })
+}
+
+data class MonthlySummary(
+    val month: YearMonthKey,
+    val collected: Double,
+    val pendingToday: Double,
+    val presentCount: Int,
+    val attendanceTotal: Int
+) {
+    val attendancePct: Int? get() = if (attendanceTotal == 0) null else (presentCount * 100) / attendanceTotal
+}
+
+fun monthlySummary(
+    month: YearMonthKey,
+    students: List<Student>,
+    payments: List<Payment>,
+    attendance: List<Attendance>,
+    asOf: YearMonthKey = YearMonthKey.now()
+): MonthlySummary {
+    val prefix = "${month}-"
+    val collected = payments.filter { it.date.startsWith(prefix) }.sumOf { it.amount }
+    val pendingToday = students.sumOf { feeStat(it, payments, asOf).due.coerceAtLeast(0.0) }
+    val monthAtt = attendance.filter { it.date.startsWith(prefix) }
+    return MonthlySummary(
+        month = month,
+        collected = collected,
+        pendingToday = pendingToday,
+        presentCount = monthAtt.count { it.present },
+        attendanceTotal = monthAtt.size
+    )
 }
 
 fun isActive(s: Student, on: String = today()): Boolean =
     s.joinDate <= on && (s.endDate.isNullOrBlank() || s.endDate >= on)
 
+fun feeReminderMessage(ctx: Context, s: Student, due: Double): String =
+    ctx.getString(R.string.sms_fee_reminder, s.guardianName, inr(due), s.name)
+
+/** Normalizes a phone number for wa.me links, adding country code 91 to 10-digit numbers. */
+fun whatsAppPhone(raw: String): String? {
+    val digits = raw.filter { it.isDigit() }
+    return when {
+        digits.length == 10 -> "91$digits"
+        digits.length == 11 && digits.startsWith("0") -> "91${digits.drop(1)}"
+        digits.length in 11..15 -> digits
+        else -> null
+    }
+}
+
+/** Builds a safe wa.me link with URL-encoded message text. */
+fun whatsAppReminderUrl(phone: String, message: String): String? {
+    val num = whatsAppPhone(phone) ?: return null
+    val encoded = URLEncoder.encode(message, "UTF-8").replace("+", "%20")
+    return "https://wa.me/$num?text=$encoded"
+}
+
 fun sendReminder(ctx: Context, s: Student, due: Double) {
     try {
         val i = Intent(Intent.ACTION_SENDTO, "smsto:${s.phone}".toUri())
-            .putExtra(
-                "sms_body",
-                ctx.getString(R.string.sms_fee_reminder, s.guardianName, inr(due), s.name)
-            )
+            .putExtra("sms_body", feeReminderMessage(ctx, s, due))
         ctx.startActivity(i)
     } catch (_: Exception) {
         Toast.makeText(ctx, ctx.getString(R.string.err_no_sms_app), Toast.LENGTH_SHORT).show()
+    }
+}
+
+fun sendWhatsAppReminder(ctx: Context, s: Student, due: Double) {
+    val url = whatsAppReminderUrl(s.phone, feeReminderMessage(ctx, s, due))
+    if (url == null) {
+        Toast.makeText(ctx, ctx.getString(R.string.err_invalid_phone), Toast.LENGTH_SHORT).show()
+        return
+    }
+    try {
+        ctx.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+    } catch (_: Exception) {
+        Toast.makeText(ctx, ctx.getString(R.string.err_no_whatsapp_app), Toast.LENGTH_SHORT).show()
     }
 }
 
@@ -558,29 +689,30 @@ fun birthdaysToday(students: List<Student>): List<Pair<Student, Int>> {
 }
 
 /** Month-by-month fee state: label to PAID / PART / DUE (oldest months are treated as paid first). */
-fun feeMonths(s: Student, paid: Double): List<Pair<String, String>> {
-    val j = YearMonthKey.fromIso(s.joinDate) ?: return emptyList()
-    val end = s.endDate?.takeIf { it.isNotBlank() }?.let { YearMonthKey.fromIso(it) }
-    val now = YearMonthKey.now()
-    val last = if (end != null && end.isBefore(now)) end else now
-    if (last.isBefore(j) || s.monthlyFee <= 0) return emptyList()
-    val full = (paid / s.monthlyFee).toInt()
-    val part = paid - full * s.monthlyFee > 0.5
-    val out = mutableListOf<Pair<String, String>>()
-    var m = j
-    var i = 0
-    while (!m.isAfter(last)) {
+fun feeMonths(s: Student, paid: Double, asOf: YearMonthKey = YearMonthKey.now()): List<Pair<String, String>> {
+    val months = activeMonthKeys(s.joinDate, s.endDate, asOf)
+    if (months.isEmpty()) return emptyList()
+    if (months.sumOf { feeForMonth(s, it) } <= 0.0) return emptyList()
+    var remaining = paid.coerceAtLeast(0.0)
+    val firstYear = months.first().year
+    val lastYear = months.last().year
+    return months.map { m ->
+        val mFee = feeForMonth(s, m)
         val state = when {
-            i < full -> "PAID"
-            i == full && part -> "PART"
+            mFee <= 0.0 -> "PAID"
+            remaining + 0.5 >= mFee -> {
+                remaining = (remaining - mFee).coerceAtLeast(0.0)
+                "PAID"
+            }
+            remaining > 0.5 -> {
+                remaining = 0.0
+                "PART"
+            }
             else -> "DUE"
         }
-        val label = m.shortMonthName() + (if (j.year != last.year) " ${m.year % 100}" else "")
-        out += label to state
-        m = m.plusMonths(1)
-        i++
+        val label = m.shortMonthName() + (if (firstYear != lastYear) " ${m.year % 100}" else "")
+        label to state
     }
-    return out
 }
 
 fun Announcement.visibleTo(s: Student?): Boolean =

@@ -510,4 +510,28 @@
     <string name="account_deleted_msg">आपका खाता हटा दिया गया है।</string>
     <string name="account_delete_wrong_account">कृपया वही Google खाता चुनें जिससे आप अभी साइन इन हैं।</string>
     <string name="account_delete_failed">आपका खाता नहीं हटाया जा सका। कृपया पुनः प्रयास करें।</string>
+
+    <!-- Fee history, WhatsApp reminder & Monthly summary -->
+    <string name="student_fee_history_label">फ़ीस इतिहास</string>
+    <string name="student_fee_change_title">फ़ीस बदली गई</string>
+    <string name="student_fee_change_body">फ़ीस %1$s से बदलकर %2$s हो गई है। नई फ़ीस किस महीने से लागू होगी? पिछले महीनों में पुरानी फ़ीस ही रहेगी।</string>
+    <string name="student_fee_change_confirm">लागू करें और सहेजें</string>
+    <string name="fees_history_summary">फ़ीस इतिहास: %1$s</string>
+    <string name="receipt_fee_for_month">%1$s की फ़ीस</string>
+    <string name="receipt_fee_history">फ़ीस इतिहास</string>
+    <string name="month_picker_title">महीना चुनें</string>
+    <string name="month_picker_prev_year">पिछला वर्ष</string>
+    <string name="month_picker_next_year">अगला वर्ष</string>
+    <string name="fees_send_whatsapp">WhatsApp रिमाइंडर</string>
+    <string name="err_no_whatsapp_app">WhatsApp इंस्टॉल नहीं है</string>
+    <string name="err_invalid_phone">कृपया सही फ़ोन नंबर दर्ज करें</string>
+    <string name="summary_title">मासिक सारांश</string>
+    <string name="summary_collected">वसूली</string>
+    <string name="summary_pending_today">आज का बकाया</string>
+    <string name="summary_attendance">उपस्थिति</string>
+    <string name="summary_attendance_ratio">%1$d / %2$d चिह्नित</string>
+    <string name="summary_no_attendance">कोई रिकॉर्ड नहीं</string>
+    <string name="summary_prev_month">पिछला महीना</string>
+    <string name="summary_next_month">अगला महीना</string>
+    <string name="summary_pick_month_desc">सारांश के लिए महीना चुनें</string>
 </resources>

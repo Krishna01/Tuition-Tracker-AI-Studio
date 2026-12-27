@@ -43,6 +43,7 @@ internal fun AppVM.rebuildAttendance() {
     val all = buildList {
         recentAttendanceByKey.values.forEach { addAll(it) }
         attendanceMonthCache.values.forEach { addAll(it) }
+        attendanceSummaryMonthCache.values.forEach { addAll(it) }
         attendanceDateCache.values.forEach { addAll(it) }
     }
     attendance.value = all.distinctBy { it.id }
@@ -96,6 +97,10 @@ internal fun AppVM.updateAttendanceInCaches(sid: String, date: String, present: 
         attendanceMonthCache[mKey]?.let { list ->
             val next = list.filterNot { it.id == recId } + listOfNotNull(updatedRec)
             attendanceMonthCache[mKey] = next
+        }
+        attendanceSummaryMonthCache[ym]?.let { list ->
+            val next = list.filterNot { it.id == recId } + listOfNotNull(updatedRec)
+            attendanceSummaryMonthCache[ym] = next
         }
     }
     attendanceDateCache[date]?.let { list ->
@@ -574,6 +579,36 @@ fun AppVM.loadAttendanceDate(date: String) {
             attendanceHistoryError.value = friendlyErr(e, R.string.err_load_attendance_date, date)
         } finally {
             loadingAttendanceHistory.value = false
+        }
+    }
+}
+
+fun AppVM.loadAttendanceForAllStudentsMonth(month: YearMonthKey) {
+    val start = month.isoDay(1)
+    val end = month.isoDay(month.lengthOfMonth())
+    if (start >= _attendanceCutoff) return // Fully covered by the live recent window
+    val cacheKey = month.toString()
+    if (cacheKey in attendanceSummaryMonthCache) return
+    loadingSummaryAttendance.value = true
+    summaryAttendanceError.value = null
+    viewModelScope.launch {
+        try {
+            val snap = db.collection("attendance")
+                .whereGreaterThanOrEqualTo("date", start)
+                .whereLessThanOrEqualTo("date", end)
+                .get()
+                .await()
+            attendanceSummaryMonthCache[cacheKey] = snap.documents.mapNotNull { d ->
+                d.toObject(Attendance::class.java)?.copy(id = d.id)
+            }
+            rebuildAttendance()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, "attendance")
+            summaryAttendanceError.value = friendlyErr(e, R.string.err_load_attendance_month, month.fullMonthName())
+        } finally {
+            loadingSummaryAttendance.value = false
         }
     }
 }
