@@ -12,6 +12,21 @@ import kotlinx.coroutines.tasks.await
 
 private const val TEACHER_KEY = "__TEACHER__"
 
+/** Clamps a month query end date to the day before [cutoff] so live-window days are not re-read. */
+internal fun attendanceHistoryQueryEnd(monthStart: String, monthEnd: String, cutoff: String): String? {
+    if (monthStart >= cutoff) return null
+    if (monthEnd < cutoff) return monthEnd
+    val dayBefore = dayBeforeIso(cutoff) ?: return monthEnd
+    return if (dayBefore < monthStart) null else dayBefore
+}
+
+/** Merges recent live attendance with older cached attendance; recent records win on duplicate IDs. */
+internal fun mergeAttendanceRecords(recent: List<Attendance>, older: List<Attendance>): List<Attendance> =
+    (recent + older).distinctBy { it.id }
+
+internal fun shouldReuseRecentForExport(recentLoaded: Boolean, hasRecentSnapshot: Boolean): Boolean =
+    recentLoaded && hasRecentSnapshot
+
 // ---------- Rebuild merged state flows ----------
 
 internal fun AppVM.rebuildAnnouncements() {
@@ -114,315 +129,447 @@ internal fun AppVM.updateAttendanceInCaches(sid: String, date: String, present: 
         val next = list.filterNot { it.id == recId } + listOfNotNull(updatedRec)
         attendanceDateCache[date] = next
     }
+    exportOlderAttendanceCache?.let { list ->
+        exportOlderAttendanceCache = list.filterNot { it.id == recId } + listOfNotNull(updatedRec)
+    }
     rebuildAttendance()
 }
 
 // ---------- Teacher bounded / paginated listeners ----------
 
-internal fun AppVM.attachTeacherPaginatedListeners() {
+internal fun AppVM.attachTeacherAttendanceListener() {
     // Recent attendance window only (single-field inequality -> zero composite index)
-    regs += db.collection("attendance")
-        .whereGreaterThanOrEqualTo("date", _attendanceCutoff)
-        .addSnapshotListener { snap, err ->
-            if (err != null) {
-                handleFirestoreError(err, OperationType.LIST, "attendance")
-                markError("attendance", err)
-                return@addSnapshotListener
-            }
-            if (snap != null) {
-                recentAttendanceByKey[TEACHER_KEY] = snap.documents.mapNotNull { d ->
-                    d.toObject(Attendance::class.java)?.copy(id = d.id)
+    addReg(
+        "attendance",
+        db.collection("attendance")
+            .whereGreaterThanOrEqualTo("date", _attendanceCutoff)
+            .addSnapshotListener { snap, err ->
+                if (err != null) {
+                    handleFirestoreError(err, OperationType.LIST, "attendance")
+                    markError("attendance", err)
+                    return@addSnapshotListener
                 }
-                rebuildAttendance()
-                markLoaded("attendance")
+                if (snap != null) {
+                    recentAttendanceByKey[TEACHER_KEY] = snap.documents.mapNotNull { d ->
+                        d.toObject(Attendance::class.java)?.copy(id = d.id)
+                    }
+                    rebuildAttendance()
+                    markLoaded("attendance")
+                }
             }
-        }
+    )
+}
 
+internal fun AppVM.attachTeacherPaymentsListener(onlyMissingHistory: Boolean = false) {
     // Recent payments live listener + one-shot historical fetch (payments are immutable in rules)
-    regs += db.collection("payments")
-        .whereGreaterThanOrEqualTo("date", _paymentsCutoff)
-        .addSnapshotListener { snap, err ->
-            if (err != null) {
-                handleFirestoreError(err, OperationType.LIST, "payments")
-                markError("payments", err)
-                return@addSnapshotListener
-            }
-            if (snap != null) {
-                recentPaymentsByKey[TEACHER_KEY] = snap.documents.mapNotNull { d ->
-                    d.toObject(Payment::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.copy(id = d.id)
+    addReg(
+        "payments",
+        db.collection("payments")
+            .whereGreaterThanOrEqualTo("date", _paymentsCutoff)
+            .addSnapshotListener { snap, err ->
+                if (err != null) {
+                    handleFirestoreError(err, OperationType.LIST, "payments")
+                    markError("payments", err)
+                    return@addSnapshotListener
                 }
-                recentPaymentsSettledKeys += TEACHER_KEY
-                rebuildPayments()
-                if (TEACHER_KEY in historicalPaymentsLoadedKeys) markLoaded("payments")
+                if (snap != null) {
+                    recentPaymentsByKey[TEACHER_KEY] = snap.documents.mapNotNull { d ->
+                        d.toObject(Payment::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.copy(id = d.id)
+                    }
+                    recentPaymentsSettledKeys += TEACHER_KEY
+                    rebuildPayments()
+                    if (TEACHER_KEY in historicalPaymentsLoadedKeys) markLoaded("payments")
+                }
             }
-        }
-    loadHistoricalPayments(TEACHER_KEY, studentId = null, expectedTotal = 1)
+    )
+    if (!onlyMissingHistory || TEACHER_KEY !in historicalPaymentsLoadedKeys) {
+        loadHistoricalPayments(TEACHER_KEY, studentId = null, expectedTotal = 1)
+    }
+}
 
+internal fun AppVM.attachTeacherHomeworkListener() {
     // Homework latest page (single-field orderBy -> zero composite index)
-    regs += db.collection("homework")
-        .orderBy("date", Query.Direction.DESCENDING)
-        .limit(LIST_PAGE_SIZE)
-        .addSnapshotListener { snap, err ->
-            if (err != null) {
-                handleFirestoreError(err, OperationType.LIST, "homework")
-                markError("homework", err)
-                return@addSnapshotListener
-            }
-            if (snap != null) {
-                latestHomeworkByKey[TEACHER_KEY] = snap.documents.mapNotNull { d ->
-                    d.toObject(Homework::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.copy(id = d.id)
+    addReg(
+        "homework",
+        db.collection("homework")
+            .orderBy("date", Query.Direction.DESCENDING)
+            .limit(LIST_PAGE_SIZE)
+            .addSnapshotListener { snap, err ->
+                if (err != null) {
+                    handleFirestoreError(err, OperationType.LIST, "homework")
+                    markError("homework", err)
+                    return@addSnapshotListener
                 }
-                if (TEACHER_KEY !in homeworkCursors) {
-                    homeworkCursors[TEACHER_KEY] = snap.documents.lastOrNull()
-                    homeworkHasMoreByKey[TEACHER_KEY] = snap.documents.size.toLong() >= LIST_PAGE_SIZE
+                if (snap != null) {
+                    latestHomeworkByKey[TEACHER_KEY] = snap.documents.mapNotNull { d ->
+                        d.toObject(Homework::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.copy(id = d.id)
+                    }
+                    if (TEACHER_KEY !in homeworkCursors) {
+                        homeworkCursors[TEACHER_KEY] = snap.documents.lastOrNull()
+                        homeworkHasMoreByKey[TEACHER_KEY] = snap.documents.size.toLong() >= LIST_PAGE_SIZE
+                    }
+                    rebuildHomework()
+                    markLoaded("homework")
+                    notifyLiveHomework(latestHomeworkByKey[TEACHER_KEY].orEmpty())
                 }
-                rebuildHomework()
-                markLoaded("homework")
-                notifyLiveHomework(latestHomeworkByKey[TEACHER_KEY].orEmpty())
             }
-        }
+    )
+}
 
+internal fun AppVM.attachTeacherClaimsListeners() {
     // Claims: always watch ALL pending claims live (zero composite index) + newest decided/all page
-    regs += db.collection("paymentClaims")
-        .whereEqualTo("status", "PENDING")
-        .addSnapshotListener { snap, err ->
-            if (err != null) {
-                handleFirestoreError(err, OperationType.LIST, "paymentClaims")
-                markError("paymentClaims", err)
-                return@addSnapshotListener
-            }
-            if (snap != null) {
-                pendingClaimsLive = snap.documents.mapNotNull { d ->
-                    d.toObject(PaymentClaim::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.copy(id = d.id)
+    addReg(
+        "paymentClaims",
+        db.collection("paymentClaims")
+            .whereEqualTo("status", "PENDING")
+            .addSnapshotListener { snap, err ->
+                if (err != null) {
+                    handleFirestoreError(err, OperationType.LIST, "paymentClaims")
+                    markError("paymentClaims", err)
+                    return@addSnapshotListener
                 }
-                rebuildClaims()
-                markLoaded("paymentClaims")
-                notifyLiveClaims(pendingClaimsLive)
-            }
-        }
-    regs += db.collection("paymentClaims")
-        .orderBy("date", Query.Direction.DESCENDING)
-        .limit(LIST_PAGE_SIZE)
-        .addSnapshotListener { snap, err ->
-            if (err != null) {
-                handleFirestoreError(err, OperationType.LIST, "paymentClaims")
-                markError("paymentClaims", err)
-                return@addSnapshotListener
-            }
-            if (snap != null) {
-                latestClaimsByKey[TEACHER_KEY] = snap.documents.mapNotNull { d ->
-                    d.toObject(PaymentClaim::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.copy(id = d.id)
+                if (snap != null) {
+                    pendingClaimsLive = snap.documents.mapNotNull { d ->
+                        d.toObject(PaymentClaim::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.copy(id = d.id)
+                    }
+                    rebuildClaims()
+                    markLoaded("paymentClaims")
+                    notifyLiveClaims(pendingClaimsLive)
                 }
-                if (TEACHER_KEY !in claimCursors) {
-                    claimCursors[TEACHER_KEY] = snap.documents.lastOrNull()
-                    claimHasMoreByKey[TEACHER_KEY] = snap.documents.size.toLong() >= LIST_PAGE_SIZE
-                }
-                rebuildClaims()
-                markLoaded("paymentClaims")
             }
-        }
+    )
+    addReg(
+        "paymentClaims",
+        db.collection("paymentClaims")
+            .orderBy("date", Query.Direction.DESCENDING)
+            .limit(LIST_PAGE_SIZE)
+            .addSnapshotListener { snap, err ->
+                if (err != null) {
+                    handleFirestoreError(err, OperationType.LIST, "paymentClaims")
+                    markError("paymentClaims", err)
+                    return@addSnapshotListener
+                }
+                if (snap != null) {
+                    latestClaimsByKey[TEACHER_KEY] = snap.documents.mapNotNull { d ->
+                        d.toObject(PaymentClaim::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.copy(id = d.id)
+                    }
+                    if (TEACHER_KEY !in claimCursors) {
+                        claimCursors[TEACHER_KEY] = snap.documents.lastOrNull()
+                        claimHasMoreByKey[TEACHER_KEY] = snap.documents.size.toLong() >= LIST_PAGE_SIZE
+                    }
+                    rebuildClaims()
+                    markLoaded("paymentClaims")
+                }
+            }
+    )
+}
+
+internal fun AppVM.attachTeacherPaginatedListeners() {
+    attachTeacherAttendanceListener()
+    attachTeacherPaymentsListener()
+    attachTeacherHomeworkListener()
+    attachTeacherClaimsListeners()
 }
 
 // ---------- Parent per-child bounded / paginated listeners ----------
 
-internal fun AppVM.attachSingleChildListeners(sid: String, allKidsOrder: List<String>) {
+internal fun AppVM.attachParentStudentDoc(sid: String, allKidsOrder: List<String>) {
+    val total = allKidsOrder.size
+    addReg(
+        "students",
+        db.collection("students").document(sid).addSnapshotListener { d, err ->
+            if (err != null) {
+                handleFirestoreError(err, OperationType.GET, "students/$sid")
+                markError("students", err)
+                return@addSnapshotListener
+            }
+            val item = if (d != null && d.exists()) d.toObject(Student::class.java)?.copy(id = d.id) else null
+            if (item != null) studentParts[sid] = item else studentParts.remove(sid)
+            students.value = allKidsOrder.mapNotNull { studentParts[it] }
+            studentSettled += sid
+            if (studentSettled.size >= total) {
+                markLoaded("students")
+                flushNotifBaselinesIfReady()
+            }
+        }
+    )
+}
+
+internal fun AppVM.attachParentChatDoc(sid: String, allKidsOrder: List<String>) {
     val total = allKidsOrder.size
     val behavior = DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+    addReg(
+        "chats",
+        db.collection("chats").document(sid).addSnapshotListener { d, err ->
+            if (err != null) {
+                handleFirestoreError(err, OperationType.GET, "chats/$sid")
+                markError("chats", err)
+                return@addSnapshotListener
+            }
+            val item = if (d != null && d.exists()) d.toObject(Chat::class.java, behavior)?.copy(id = d.id) else null
+            if (item != null) chatParts[sid] = item else chatParts.remove(sid)
+            chats.value = allKidsOrder.mapNotNull { chatParts[it] }
+            chatSettled += sid
+            if (chatSettled.size >= total) {
+                markLoaded("chats")
+                notifyLiveChats(chats.value)
+            }
+        }
+    )
+}
 
-    regs += db.collection("students").document(sid).addSnapshotListener { d, err ->
-        if (err != null) {
-            handleFirestoreError(err, OperationType.GET, "students/$sid")
-            markError("students", err)
-            return@addSnapshotListener
+internal fun AppVM.attachParentPresenceDoc(sid: String, allKidsOrder: List<String>) {
+    val total = allKidsOrder.size
+    val behavior = DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+    addReg(
+        "presence",
+        db.collection("presence").document(sid).addSnapshotListener { d, err ->
+            if (err != null) {
+                handleFirestoreError(err, OperationType.GET, "presence/$sid")
+                markError("presence", err)
+                return@addSnapshotListener
+            }
+            val item = if (d != null && d.exists()) d.toObject(Presence::class.java, behavior)?.copy(id = d.id) else null
+            if (item != null) presenceParts[sid] = item else presenceParts.remove(sid)
+            presence.value = allKidsOrder.mapNotNull { presenceParts[it] }
+            presenceSettled += sid
+            if (presenceSettled.size >= total) {
+                markLoaded("presence")
+                notifyLivePresence(presence.value)
+            }
         }
-        val item = if (d != null && d.exists()) d.toObject(Student::class.java)?.copy(id = d.id) else null
-        if (item != null) studentParts[sid] = item else studentParts.remove(sid)
-        students.value = allKidsOrder.mapNotNull { studentParts[it] }
-        studentSettled += sid
-        if (studentSettled.size >= total) {
-            markLoaded("students")
-            flushNotifBaselinesIfReady()
-        }
+    )
+}
+
+internal fun AppVM.attachParentAttendanceListener(sid: String, total: Int) {
+    addReg(
+        "attendance",
+        db.collection("attendance")
+            .whereEqualTo("studentId", sid)
+            .whereGreaterThanOrEqualTo("date", _attendanceCutoff)
+            .addSnapshotListener { snap, err ->
+                if (err != null) {
+                    handleFirestoreError(err, OperationType.LIST, "attendance")
+                    markError("attendance", err)
+                    return@addSnapshotListener
+                }
+                if (snap != null) {
+                    recentAttendanceByKey[sid] = snap.documents.mapNotNull { d ->
+                        d.toObject(Attendance::class.java)?.copy(id = d.id)
+                    }
+                    rebuildAttendance()
+                    attendanceSettled += sid
+                    if (attendanceSettled.size >= total) markLoaded("attendance")
+                }
+            }
+    )
+}
+
+internal fun AppVM.attachParentPaymentsListener(sid: String, total: Int, onlyMissingHistory: Boolean = false) {
+    val behavior = DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+    addReg(
+        "payments",
+        db.collection("payments")
+            .whereEqualTo("studentId", sid)
+            .whereGreaterThanOrEqualTo("date", _paymentsCutoff)
+            .addSnapshotListener { snap, err ->
+                if (err != null) {
+                    handleFirestoreError(err, OperationType.LIST, "payments")
+                    markError("payments", err)
+                    return@addSnapshotListener
+                }
+                if (snap != null) {
+                    recentPaymentsByKey[sid] = snap.documents.mapNotNull { d ->
+                        d.toObject(Payment::class.java, behavior)?.copy(id = d.id)
+                    }
+                    recentPaymentsSettledKeys += sid
+                    rebuildPayments()
+                    if (recentPaymentsSettledKeys.size >= total && historicalPaymentsLoadedKeys.size >= total) {
+                        markLoaded("payments")
+                    }
+                    if (recentPaymentsSettledKeys.size >= total) {
+                        notifyLivePayments(recentPaymentsByKey.values.flatten())
+                    }
+                }
+            }
+    )
+    if (!onlyMissingHistory || sid !in historicalPaymentsLoadedKeys) {
+        loadHistoricalPayments(sid, studentId = sid, expectedTotal = total)
     }
+}
 
-    regs += db.collection("chats").document(sid).addSnapshotListener { d, err ->
-        if (err != null) {
-            handleFirestoreError(err, OperationType.GET, "chats/$sid")
-            markError("chats", err)
-            return@addSnapshotListener
-        }
-        val item = if (d != null && d.exists()) d.toObject(Chat::class.java, behavior)?.copy(id = d.id) else null
-        if (item != null) chatParts[sid] = item else chatParts.remove(sid)
-        chats.value = allKidsOrder.mapNotNull { chatParts[it] }
-        chatSettled += sid
-        if (chatSettled.size >= total) {
-            markLoaded("chats")
-            notifyLiveChats(chats.value)
-        }
-    }
+internal fun AppVM.attachParentHomeworkListener(sid: String, total: Int) {
+    val behavior = DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+    addReg(
+        "homework",
+        db.collection("homework")
+            .whereEqualTo("studentId", sid)
+            .orderBy("date", Query.Direction.DESCENDING)
+            .limit(LIST_PAGE_SIZE)
+            .addSnapshotListener { snap, err ->
+                if (err != null) {
+                    handleFirestoreError(err, OperationType.LIST, "homework")
+                    markError("homework", err)
+                    return@addSnapshotListener
+                }
+                if (snap != null) {
+                    latestHomeworkByKey[sid] = snap.documents.mapNotNull { d ->
+                        d.toObject(Homework::class.java, behavior)?.copy(id = d.id)
+                    }
+                    if (sid !in homeworkCursors) {
+                        homeworkCursors[sid] = snap.documents.lastOrNull()
+                        homeworkHasMoreByKey[sid] = snap.documents.size.toLong() >= LIST_PAGE_SIZE
+                    }
+                    rebuildHomework()
+                    homeworkSettled += sid
+                    if (homeworkSettled.size >= total) {
+                        markLoaded("homework")
+                        notifyLiveHomework(latestHomeworkByKey.values.flatten())
+                    }
+                }
+            }
+    )
+}
 
-    regs += db.collection("presence").document(sid).addSnapshotListener { d, err ->
-        if (err != null) {
-            handleFirestoreError(err, OperationType.GET, "presence/$sid")
-            markError("presence", err)
-            return@addSnapshotListener
-        }
-        val item = if (d != null && d.exists()) d.toObject(Presence::class.java, behavior)?.copy(id = d.id) else null
-        if (item != null) presenceParts[sid] = item else presenceParts.remove(sid)
-        presence.value = allKidsOrder.mapNotNull { presenceParts[it] }
-        presenceSettled += sid
-        if (presenceSettled.size >= total) {
-            markLoaded("presence")
-            notifyLivePresence(presence.value)
-        }
-    }
+internal fun AppVM.attachParentClaimsListener(sid: String, total: Int) {
+    val behavior = DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+    addReg(
+        "paymentClaims",
+        db.collection("paymentClaims")
+            .whereEqualTo("studentId", sid)
+            .orderBy("date", Query.Direction.DESCENDING)
+            .limit(LIST_PAGE_SIZE)
+            .addSnapshotListener { snap, err ->
+                if (err != null) {
+                    handleFirestoreError(err, OperationType.LIST, "paymentClaims")
+                    markError("paymentClaims", err)
+                    return@addSnapshotListener
+                }
+                if (snap != null) {
+                    latestClaimsByKey[sid] = snap.documents.mapNotNull { d ->
+                        d.toObject(PaymentClaim::class.java, behavior)?.copy(id = d.id)
+                    }
+                    if (sid !in claimCursors) {
+                        claimCursors[sid] = snap.documents.lastOrNull()
+                        claimHasMoreByKey[sid] = snap.documents.size.toLong() >= LIST_PAGE_SIZE
+                    }
+                    rebuildClaims()
+                    claimsSettled += sid
+                    if (claimsSettled.size >= total) {
+                        markLoaded("paymentClaims")
+                        notifyLiveClaims(latestClaimsByKey.values.flatten())
+                    }
+                }
+            }
+    )
+}
 
-    regs += db.collection("attendance")
-        .whereEqualTo("studentId", sid)
-        .whereGreaterThanOrEqualTo("date", _attendanceCutoff)
-        .addSnapshotListener { snap, err ->
-            if (err != null) {
-                handleFirestoreError(err, OperationType.LIST, "attendance")
-                markError("attendance", err)
-                return@addSnapshotListener
-            }
-            if (snap != null) {
-                recentAttendanceByKey[sid] = snap.documents.mapNotNull { d ->
-                    d.toObject(Attendance::class.java)?.copy(id = d.id)
-                }
-                rebuildAttendance()
-                attendanceSettled += sid
-                if (attendanceSettled.size >= total) markLoaded("attendance")
-            }
-        }
-
-    regs += db.collection("payments")
-        .whereEqualTo("studentId", sid)
-        .whereGreaterThanOrEqualTo("date", _paymentsCutoff)
-        .addSnapshotListener { snap, err ->
-            if (err != null) {
-                handleFirestoreError(err, OperationType.LIST, "payments")
-                markError("payments", err)
-                return@addSnapshotListener
-            }
-            if (snap != null) {
-                recentPaymentsByKey[sid] = snap.documents.mapNotNull { d ->
-                    d.toObject(Payment::class.java, behavior)?.copy(id = d.id)
-                }
-                recentPaymentsSettledKeys += sid
-                rebuildPayments()
-                if (recentPaymentsSettledKeys.size >= total && historicalPaymentsLoadedKeys.size >= total) {
-                    markLoaded("payments")
-                }
-                if (recentPaymentsSettledKeys.size >= total) {
-                    notifyLivePayments(recentPaymentsByKey.values.flatten())
-                }
-            }
-        }
-    loadHistoricalPayments(sid, studentId = sid, expectedTotal = total)
-
-    regs += db.collection("homework")
-        .whereEqualTo("studentId", sid)
-        .orderBy("date", Query.Direction.DESCENDING)
-        .limit(LIST_PAGE_SIZE)
-        .addSnapshotListener { snap, err ->
-            if (err != null) {
-                handleFirestoreError(err, OperationType.LIST, "homework")
-                markError("homework", err)
-                return@addSnapshotListener
-            }
-            if (snap != null) {
-                latestHomeworkByKey[sid] = snap.documents.mapNotNull { d ->
-                    d.toObject(Homework::class.java, behavior)?.copy(id = d.id)
-                }
-                if (sid !in homeworkCursors) {
-                    homeworkCursors[sid] = snap.documents.lastOrNull()
-                    homeworkHasMoreByKey[sid] = snap.documents.size.toLong() >= LIST_PAGE_SIZE
-                }
-                rebuildHomework()
-                homeworkSettled += sid
-                if (homeworkSettled.size >= total) {
-                    markLoaded("homework")
-                    notifyLiveHomework(latestHomeworkByKey.values.flatten())
-                }
-            }
-        }
-
-    regs += db.collection("paymentClaims")
-        .whereEqualTo("studentId", sid)
-        .orderBy("date", Query.Direction.DESCENDING)
-        .limit(LIST_PAGE_SIZE)
-        .addSnapshotListener { snap, err ->
-            if (err != null) {
-                handleFirestoreError(err, OperationType.LIST, "paymentClaims")
-                markError("paymentClaims", err)
-                return@addSnapshotListener
-            }
-            if (snap != null) {
-                latestClaimsByKey[sid] = snap.documents.mapNotNull { d ->
-                    d.toObject(PaymentClaim::class.java, behavior)?.copy(id = d.id)
-                }
-                if (sid !in claimCursors) {
-                    claimCursors[sid] = snap.documents.lastOrNull()
-                    claimHasMoreByKey[sid] = snap.documents.size.toLong() >= LIST_PAGE_SIZE
-                }
-                rebuildClaims()
-                claimsSettled += sid
-                if (claimsSettled.size >= total) {
-                    markLoaded("paymentClaims")
-                    notifyLiveClaims(latestClaimsByKey.values.flatten())
-                }
-            }
-        }
-
+internal fun AppVM.attachParentProgressListener(sid: String, total: Int) {
+    val behavior = DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
     // Single-field query -> zero composite index needed.
-    regs += db.collection("progress")
-        .whereEqualTo("studentId", sid)
-        .addSnapshotListener { snap, err ->
-            if (err != null) {
-                handleFirestoreError(err, OperationType.LIST, "progress")
-                markError("progress", err)
-                return@addSnapshotListener
-            }
-            if (snap != null) {
-                progressByKey[sid] = snap.documents.mapNotNull { d ->
-                    d.toObject(ProgressRecord::class.java, behavior)?.copy(id = d.id)
+    addReg(
+        "progress",
+        db.collection("progress")
+            .whereEqualTo("studentId", sid)
+            .addSnapshotListener { snap, err ->
+                if (err != null) {
+                    handleFirestoreError(err, OperationType.LIST, "progress")
+                    markError("progress", err)
+                    return@addSnapshotListener
                 }
-                rebuildProgress()
-                progressSettled += sid
-                if (progressSettled.size >= total) {
-                    markLoaded("progress")
-                    notifyLiveProgress(progress.value)
+                if (snap != null) {
+                    progressByKey[sid] = snap.documents.mapNotNull { d ->
+                        d.toObject(ProgressRecord::class.java, behavior)?.copy(id = d.id)
+                    }
+                    rebuildProgress()
+                    progressSettled += sid
+                    if (progressSettled.size >= total) {
+                        markLoaded("progress")
+                        notifyLiveProgress(progress.value)
+                    }
                 }
             }
+    )
+}
+
+internal fun AppVM.attachSingleChildListeners(sid: String, allKidsOrder: List<String>) {
+    val total = allKidsOrder.size
+    attachParentStudentDoc(sid, allKidsOrder)
+    attachParentChatDoc(sid, allKidsOrder)
+    attachParentPresenceDoc(sid, allKidsOrder)
+    attachParentAttendanceListener(sid, total)
+    attachParentPaymentsListener(sid, total)
+    attachParentHomeworkListener(sid, total)
+    attachParentClaimsListener(sid, total)
+    attachParentProgressListener(sid, total)
+}
+
+internal fun AppVM.retryParentSection(section: String, allKidsOrder: List<String>) {
+    val total = allKidsOrder.size
+    when (section) {
+        "students" -> {
+            studentSettled.clear()
+            allKidsOrder.forEach { attachParentStudentDoc(it, allKidsOrder) }
         }
+        "chats" -> {
+            chatSettled.clear()
+            allKidsOrder.forEach { attachParentChatDoc(it, allKidsOrder) }
+        }
+        "presence" -> {
+            presenceSettled.clear()
+            allKidsOrder.forEach { attachParentPresenceDoc(it, allKidsOrder) }
+        }
+        "attendance" -> {
+            attendanceSettled.clear()
+            allKidsOrder.forEach { attachParentAttendanceListener(it, total) }
+        }
+        "payments" -> {
+            recentPaymentsSettledKeys.clear()
+            allKidsOrder.forEach { attachParentPaymentsListener(it, total, onlyMissingHistory = true) }
+        }
+        "homework" -> {
+            homeworkSettled.clear()
+            allKidsOrder.forEach { attachParentHomeworkListener(it, total) }
+        }
+        "paymentClaims" -> {
+            claimsSettled.clear()
+            allKidsOrder.forEach { attachParentClaimsListener(it, total) }
+        }
+        "progress" -> {
+            progressSettled.clear()
+            allKidsOrder.forEach { attachParentProgressListener(it, total) }
+        }
+    }
 }
 
 // ---------- Announcements paginated listener + loader ----------
 
 internal fun AppVM.attachAnnouncementsListener() {
-    regs += db.collection("announcements")
-        .orderBy("date", Query.Direction.DESCENDING)
-        .limit(LIST_PAGE_SIZE)
-        .addSnapshotListener { snap, err ->
-            if (err != null) {
-                handleFirestoreError(err, OperationType.LIST, "announcements")
-                markError("announcements", err)
-                return@addSnapshotListener
-            }
-            if (snap != null) {
-                latestAnnouncements = snap.documents.mapNotNull { d ->
-                    d.toObject(Announcement::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.copy(id = d.id)
+    addReg(
+        "announcements",
+        db.collection("announcements")
+            .orderBy("date", Query.Direction.DESCENDING)
+            .limit(LIST_PAGE_SIZE)
+            .addSnapshotListener { snap, err ->
+                if (err != null) {
+                    handleFirestoreError(err, OperationType.LIST, "announcements")
+                    markError("announcements", err)
+                    return@addSnapshotListener
                 }
-                if (oldestAnnouncementDoc == null) {
-                    oldestAnnouncementDoc = snap.documents.lastOrNull()
-                    hasMoreAnnouncements.value = snap.documents.size.toLong() >= LIST_PAGE_SIZE
+                if (snap != null) {
+                    latestAnnouncements = snap.documents.mapNotNull { d ->
+                        d.toObject(Announcement::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.copy(id = d.id)
+                    }
+                    if (oldestAnnouncementDoc == null) {
+                        oldestAnnouncementDoc = snap.documents.lastOrNull()
+                        hasMoreAnnouncements.value = snap.documents.size.toLong() >= LIST_PAGE_SIZE
+                    }
+                    rebuildAnnouncements()
+                    markLoaded("announcements")
+                    notifyLiveAnnouncements(latestAnnouncements)
                 }
-                rebuildAnnouncements()
-                markLoaded("announcements")
-                notifyLiveAnnouncements(latestAnnouncements)
             }
-        }
+    )
 }
 
 fun AppVM.loadMoreAnnouncements() {
@@ -559,7 +706,7 @@ private fun AppVM.loadHistoricalPayments(key: String, studentId: String?, expect
 fun AppVM.loadAttendanceMonth(studentId: String, month: YearMonthKey) {
     val start = month.isoDay(1)
     val end = month.isoDay(month.lengthOfMonth())
-    if (start >= _attendanceCutoff) return // Fully covered by the live recent window
+    val queryEnd = attendanceHistoryQueryEnd(start, end, _attendanceCutoff) ?: return
     val cacheKey = "${studentId}_$month"
     if (cacheKey in attendanceMonthCache) return
     loadingAttendanceHistory.value = true
@@ -569,7 +716,7 @@ fun AppVM.loadAttendanceMonth(studentId: String, month: YearMonthKey) {
             val snap = db.collection("attendance")
                 .whereEqualTo("studentId", studentId)
                 .whereGreaterThanOrEqualTo("date", start)
-                .whereLessThanOrEqualTo("date", end)
+                .whereLessThanOrEqualTo("date", queryEnd)
                 .get()
                 .await()
             attendanceMonthCache[cacheKey] = snap.documents.mapNotNull { d ->
@@ -615,7 +762,7 @@ fun AppVM.loadAttendanceDate(date: String) {
 fun AppVM.loadAttendanceForAllStudentsMonth(month: YearMonthKey) {
     val start = month.isoDay(1)
     val end = month.isoDay(month.lengthOfMonth())
-    if (start >= _attendanceCutoff) return // Fully covered by the live recent window
+    val queryEnd = attendanceHistoryQueryEnd(start, end, _attendanceCutoff) ?: return
     val cacheKey = month.toString()
     if (cacheKey in attendanceSummaryMonthCache) return
     loadingSummaryAttendance.value = true
@@ -624,7 +771,7 @@ fun AppVM.loadAttendanceForAllStudentsMonth(month: YearMonthKey) {
         try {
             val snap = db.collection("attendance")
                 .whereGreaterThanOrEqualTo("date", start)
-                .whereLessThanOrEqualTo("date", end)
+                .whereLessThanOrEqualTo("date", queryEnd)
                 .get()
                 .await()
             attendanceSummaryMonthCache[cacheKey] = snap.documents.mapNotNull { d ->
@@ -647,9 +794,26 @@ fun AppVM.loadAllAttendanceForExport(onResult: (List<Attendance>) -> Unit) {
     loadingExportAttendance.value = true
     viewModelScope.launch {
         try {
-            val snap = db.collection("attendance").get().await()
-            val all = snap.documents.mapNotNull { d ->
-                d.toObject(Attendance::class.java)?.copy(id = d.id)
+            val reuseRecent = shouldReuseRecentForExport(
+                recentLoaded = "attendance" in loadedSections.value,
+                hasRecentSnapshot = TEACHER_KEY in recentAttendanceByKey
+            )
+            val all = if (reuseRecent) {
+                val older = exportOlderAttendanceCache ?: db.collection("attendance")
+                    .whereLessThan("date", _attendanceCutoff)
+                    .get()
+                    .await()
+                    .documents
+                    .mapNotNull { d -> d.toObject(Attendance::class.java)?.copy(id = d.id) }
+                    .also { exportOlderAttendanceCache = it }
+                mergeAttendanceRecords(recentAttendanceByKey[TEACHER_KEY].orEmpty(), older)
+            } else {
+                val snap = db.collection("attendance").get().await()
+                val fetched = snap.documents.mapNotNull { d ->
+                    d.toObject(Attendance::class.java)?.copy(id = d.id)
+                }
+                exportOlderAttendanceCache = fetched.filter { it.date < _attendanceCutoff }
+                fetched
             }
             onResult(all)
         } catch (e: CancellationException) {

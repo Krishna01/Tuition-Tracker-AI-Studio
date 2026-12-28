@@ -101,6 +101,7 @@ fun AppVM.deleteAccount(
                 val app = getApplication<android.app.Application>()
                 NotificationScheduler.cancel(app)
                 NotificationStore.clear(app, uid)
+                AttachmentCache.clear(app)
                 clearLocalState()
                 profileError.value = null
                 childPrefs.edit { remove("child_$uid") }

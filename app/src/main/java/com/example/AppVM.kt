@@ -22,6 +22,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -32,6 +33,19 @@ internal const val MESSAGE_PAGE_SIZE = 30L
 internal const val LIST_PAGE_SIZE = 25L
 internal const val ATTENDANCE_WINDOW_DAYS = 60
 internal const val PAYMENT_WINDOW_DAYS = 90
+
+internal data class RetryPlan(
+    val fullAttach: Boolean,
+    val sections: Set<String>,
+    val retryThread: Boolean
+)
+
+internal fun planRetrySections(failedSections: Set<String>, hasThreadError: Boolean): RetryPlan =
+    when {
+        failedSections.isNotEmpty() -> RetryPlan(fullAttach = false, sections = failedSections, retryThread = hasThreadError)
+        hasThreadError -> RetryPlan(fullAttach = false, sections = emptySet(), retryThread = true)
+        else -> RetryPlan(fullAttach = true, sections = emptySet(), retryThread = true)
+    }
 
 class AppVM(app: Application) : AndroidViewModel(app) {
     internal val auth = Firebase.auth
@@ -97,11 +111,14 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     internal val attendanceMonthCache = mutableMapOf<String, List<Attendance>>()
     internal val attendanceSummaryMonthCache = mutableMapOf<String, List<Attendance>>()
     internal val attendanceDateCache = mutableMapOf<String, List<Attendance>>()
+    internal var exportOlderAttendanceCache: List<Attendance>? = null
     val loadingAttendanceHistory = MutableStateFlow(false)
     val attendanceHistoryError = MutableStateFlow<String?>(null)
     val loadingSummaryAttendance = MutableStateFlow(false)
     val summaryAttendanceError = MutableStateFlow<String?>(null)
     val loadingExportAttendance = MutableStateFlow(false)
+    val exportImport = ExportImportState()
+    internal var exportJob: Job? = null
 
     // Windowed recent live payments + one-shot historical payments (immutable in rules)
     internal var _paymentsCutoff: String = daysAgoIso(PAYMENT_WINDOW_DAYS)
@@ -142,7 +159,7 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     var chatTitle by mutableStateOf<String?>(null)
     var message by mutableStateOf<String?>(null)
 
-    internal val regs = mutableListOf<ListenerRegistration>()
+    internal val regsBySection = mutableMapOf<String, MutableList<ListenerRegistration>>()
     internal val childPrefs
         get() = getApplication<Application>().getSharedPreferences("child", Context.MODE_PRIVATE)
 
@@ -216,8 +233,19 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     fun retrySync() {
         val u = user
         if (u != null) {
-            attach(u)
-            activeThreadId?.let { openThread(it) }
+            val plan = planRetrySections(sectionErrors.value.keys, threadError.value != null && activeThreadId != null)
+            if (plan.fullAttach) {
+                attach(u)
+                activeThreadId?.let { openThread(it) }
+            } else {
+                if (plan.sections.isNotEmpty()) {
+                    sectionErrors.value = sectionErrors.value - plan.sections
+                    plan.sections.forEach { section -> retrySection(u, section) }
+                }
+                if (plan.retryThread) {
+                    activeThreadId?.let { openThread(it) }
+                }
+            }
         } else if (auth.currentUser != null) {
             onSignedInWithGoogle()
         }
@@ -243,11 +271,13 @@ class AppVM(app: Application) : AndroidViewModel(app) {
             currentEmail = cu.email.orEmpty()
             profileError.value = null
             if (!cu.isEmailVerified) {
+                AttachmentCache.clear(getApplication())
                 clearLocalState()
                 user = null
                 emailNeedsVerification = true
                 return
             }
+            AttachmentCache.ensureOwner(getApplication(), cu.uid)
             emailNeedsVerification = false
             val d = db.collection("users").document(cu.uid).get().await()
             if (d.exists()) {
@@ -340,9 +370,17 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    internal fun addReg(section: String, reg: ListenerRegistration) {
+        regsBySection.getOrPut(section) { mutableListOf() }.add(reg)
+    }
+
+    internal fun detachSection(section: String) {
+        regsBySection.remove(section)?.forEach { it.remove() }
+    }
+
     private fun detach() {
-        regs.forEach { it.remove() }
-        regs.clear()
+        regsBySection.values.flatten().forEach { it.remove() }
+        regsBySection.clear()
     }
 
     private fun clearPaginationBuffers() {
@@ -373,6 +411,7 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         attendanceMonthCache.clear()
         attendanceSummaryMonthCache.clear()
         attendanceDateCache.clear()
+        exportOlderAttendanceCache = null
         attendanceSettled.clear()
         loadingAttendanceHistory.value = false
         attendanceHistoryError.value = null
@@ -412,6 +451,9 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         progress.value = emptyList()
         loadedSections.value = emptySet()
         sectionErrors.value = emptyMap()
+        exportJob?.cancel()
+        exportJob = null
+        exportImport.reset()
         closeThread()
     }
 
@@ -419,6 +461,7 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         val oldUid = auth.currentUser?.uid
         NotificationScheduler.cancel(getApplication())
         if (!oldUid.isNullOrBlank()) NotificationStore.clear(getApplication(), oldUid)
+        AttachmentCache.clear(getApplication())
         clearLocalState()
         profileError.value = null
         val cm = CredentialManager.create(getApplication())
@@ -456,22 +499,76 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         estimateTimestamps: Boolean = false,
         onUpdate: ((List<T>) -> Unit)? = null
     ) {
-        regs += q.addSnapshotListener { snap, err ->
-            if (err != null) {
-                handleFirestoreError(err, OperationType.LIST, path)
-                markError(path, err)
-                return@addSnapshotListener
-            }
-            if (snap != null) {
-                val behavior = if (estimateTimestamps) {
-                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                } else {
-                    DocumentSnapshot.ServerTimestampBehavior.NONE
+        addReg(
+            path,
+            q.addSnapshotListener { snap, err ->
+                if (err != null) {
+                    handleFirestoreError(err, OperationType.LIST, path)
+                    markError(path, err)
+                    return@addSnapshotListener
                 }
-                val list = sort(snap.documents.mapNotNull { d -> d.toObject(cls, behavior)?.let { withId(it, d.id) } })
-                out.value = list
-                markLoaded(path)
-                onUpdate?.invoke(list)
+                if (snap != null) {
+                    val behavior = if (estimateTimestamps) {
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    } else {
+                        DocumentSnapshot.ServerTimestampBehavior.NONE
+                    }
+                    val list = sort(snap.documents.mapNotNull { d -> d.toObject(cls, behavior)?.let { withId(it, d.id) } })
+                    out.value = list
+                    markLoaded(path)
+                    onUpdate?.invoke(list)
+                }
+            }
+        )
+    }
+
+    private fun attachHolidaysListener() {
+        listen("holidays", db.collection("holidays"), Holiday::class.java, { o, id -> o.copy(id = id) }, holidays, { l -> l.sortedByDescending { it.date } }, estimateTimestamps = true)
+    }
+
+    private fun attachSettingsListener() {
+        addReg(
+            "settings",
+            db.collection("settings").document("payment").addSnapshotListener { s, err ->
+                if (err != null) {
+                    handleFirestoreError(err, OperationType.GET, "settings/payment")
+                    markError("settings", err)
+                    return@addSnapshotListener
+                }
+                upi.value = s?.toObject(UpiSettings::class.java) ?: UpiSettings()
+                markLoaded("settings")
+            }
+        )
+    }
+
+    private fun attachTeacherCoreSection(section: String) {
+        when (section) {
+            "students" -> listen("students", db.collection("students"), Student::class.java, { o, id -> o.copy(id = id) }, students, { l -> l.sortedBy { it.name } }, onUpdate = { flushNotifBaselinesIfReady() })
+            "chats" -> listen("chats", db.collection("chats"), Chat::class.java, { o, id -> o.copy(id = id) }, chats, { it }, estimateTimestamps = true, onUpdate = { notifyLiveChats(it) })
+            "presence" -> listen("presence", db.collection("presence"), Presence::class.java, { o, id -> o.copy(id = id) }, presence, { it }, estimateTimestamps = true)
+            "progress" -> listen("progress", db.collection("progress"), ProgressRecord::class.java, { o, id -> o.copy(id = id) }, progress, { l -> l.sortedByDescending { it.date } }, estimateTimestamps = true)
+            "attendance" -> attachTeacherAttendanceListener()
+            "payments" -> attachTeacherPaymentsListener(onlyMissingHistory = true)
+            "homework" -> attachTeacherHomeworkListener()
+            "paymentClaims" -> attachTeacherClaimsListeners()
+        }
+    }
+
+    private fun retrySection(u: User, section: String) {
+        detachSection(section)
+        when (section) {
+            "holidays" -> attachHolidaysListener()
+            "settings" -> attachSettingsListener()
+            "announcements" -> attachAnnouncementsListener()
+            else -> if (u.role == "TEACHER") {
+                attachTeacherCoreSection(section)
+            } else {
+                val kids = u.children()
+                if (kids.isNotEmpty()) {
+                    retryParentSection(section, kids)
+                } else {
+                    markLoaded(section)
+                }
             }
         }
     }
@@ -485,10 +582,10 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         sectionErrors.value = emptyMap()
 
         if (u.role == "TEACHER") {
-            listen("students", db.collection("students"), Student::class.java, { o, id -> o.copy(id = id) }, students, { l -> l.sortedBy { it.name } }, onUpdate = { flushNotifBaselinesIfReady() })
-            listen("chats", db.collection("chats"), Chat::class.java, { o, id -> o.copy(id = id) }, chats, { it }, estimateTimestamps = true, onUpdate = { notifyLiveChats(it) })
-            listen("presence", db.collection("presence"), Presence::class.java, { o, id -> o.copy(id = id) }, presence, { it }, estimateTimestamps = true)
-            listen("progress", db.collection("progress"), ProgressRecord::class.java, { o, id -> o.copy(id = id) }, progress, { l -> l.sortedByDescending { it.date } }, estimateTimestamps = true)
+            attachTeacherCoreSection("students")
+            attachTeacherCoreSection("chats")
+            attachTeacherCoreSection("presence")
+            attachTeacherCoreSection("progress")
             attachTeacherPaginatedListeners()
         } else {
             val kids = u.children()
@@ -500,18 +597,8 @@ class AppVM(app: Application) : AndroidViewModel(app) {
             }
         }
 
-        listen("holidays", db.collection("holidays"), Holiday::class.java, { o, id -> o.copy(id = id) }, holidays, { l -> l.sortedByDescending { it.date } }, estimateTimestamps = true)
-
-        regs += db.collection("settings").document("payment").addSnapshotListener { s, err ->
-            if (err != null) {
-                handleFirestoreError(err, OperationType.GET, "settings/payment")
-                markError("settings", err)
-                return@addSnapshotListener
-            }
-            upi.value = s?.toObject(UpiSettings::class.java) ?: UpiSettings()
-            markLoaded("settings")
-        }
-
+        attachHolidaysListener()
+        attachSettingsListener()
         attachAnnouncementsListener()
     }
 }

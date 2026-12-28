@@ -9,22 +9,10 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.pdf.PdfDocument
 import android.widget.Toast
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.FileUpload
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.Composable
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.graphics.createBitmap
-import com.example.ui.AppPrimaryButton
-import com.example.ui.AppSpacing
 import java.io.File
 import java.util.Locale
 
@@ -58,6 +46,12 @@ object Export {
         }
         f.writeText(text)
         share(ctx, f, "text/csv", ctx.getString(R.string.export_share_title, fileName))
+    }
+
+    fun shareBytes(ctx: Context, fileName: String, mimeType: String, bytes: ByteArray, title: String? = null) {
+        val f = outFile(ctx, fileName)
+        f.writeBytes(bytes)
+        share(ctx, f, mimeType, title ?: ctx.getString(R.string.export_share_title, fileName))
     }
 
     /** Draws the app icon (round-cornered) into a bitmap for the PDF header. */
@@ -140,144 +134,5 @@ object Export {
 
 @Composable
 fun ExportScreen(vm: AppVM) {
-    val ctx = LocalContext.current
-    val students by vm.students.collectAsState()
-    val pays by vm.payments.collectAsState()
-    val att by vm.attendance.collectAsState()
-    val holidays by vm.holidays.collectAsState()
-    val progress by vm.progress.collectAsState()
-    val exportingAtt by vm.loadingExportAttendance.collectAsState()
-    val loaded by vm.loadedSections.collectAsState()
-    val errors by vm.sectionErrors.collectAsState()
-    val fw = Modifier.fillMaxWidth()
-    val unknownName = stringResource(R.string.common_unknown_student)
-    val name = { id: String -> students.find { it.id == id }?.name ?: unknownName }
-
-    val loading = vm.isLoading(loaded, errors, "students", "payments", "attendance", "holidays", "progress")
-    val err = vm.errorFor(errors, "students", "payments", "attendance", "holidays", "progress")
-
-    if (loading && students.isEmpty() && holidays.isEmpty() && progress.isEmpty()) {
-        LoadingView(stringResource(R.string.export_loading))
-        return
-    }
-    if (err != null && students.isEmpty() && holidays.isEmpty() && progress.isEmpty()) {
-        ErrorView(err, onRetry = { vm.retrySync() })
-        return
-    }
-
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(AppSpacing.lg),
-        verticalArrangement = Arrangement.spacedBy(AppSpacing.md)
-    ) {
-        if (err != null) ErrorBanner(err, onRetry = { vm.retrySync() })
-        if (students.isEmpty() && pays.isEmpty() && att.isEmpty() && holidays.isEmpty() && progress.isEmpty()) {
-            EmptyView(
-                icon = Icons.Outlined.FileUpload,
-                title = stringResource(R.string.export_empty_title),
-                subtitle = stringResource(R.string.export_empty_sub)
-            )
-            return
-        }
-        Text(stringResource(R.string.export_intro), style = MaterialTheme.typography.bodyMedium)
-        AppPrimaryButton(
-            text = stringResource(R.string.export_students_csv),
-            modifier = fw,
-            enabled = students.isNotEmpty(),
-            onClick = {
-                Export.csv(
-                    ctx,
-                    "students_${today()}.csv",
-                    listOf("Name", "DOB", "Joining date", "Ending date", "Fee per month", "Guardian", "Phone", "Class", "Subjects", "Total paid", "Pending", "Notes", "Fee history"),
-                    students.map { s ->
-                        val f = feeStat(s, pays)
-                        listOf(
-                            s.name, s.dob, s.joinDate, s.endDate ?: "", currentMonthlyFee(s).toString(), s.guardianName, s.phone,
-                            s.grade, s.subjects, f.paid.toString(), f.due.coerceAtLeast(0.0).toString(), s.notes,
-                            formatFeeHistoryCsv(s.feeHistory)
-                        )
-                    }
-                )
-            }
-        )
-        AppPrimaryButton(
-            text = stringResource(R.string.export_payments_csv),
-            modifier = fw,
-            enabled = pays.isNotEmpty(),
-            onClick = {
-                Export.csv(
-                    ctx,
-                    "fee_payments_${today()}.csv",
-                    listOf("Receipt No", "Date", "Student", "Amount", "Mode", "Note"),
-                    pays.sortedBy { it.date }.map {
-                        listOf(Export.receiptNo(it), it.date, name(it.studentId), it.amount.toString(), it.mode, it.note)
-                    }
-                )
-            }
-        )
-        AppPrimaryButton(
-            text = if (exportingAtt) stringResource(R.string.export_loading_attendance) else stringResource(R.string.export_attendance_csv),
-            loading = exportingAtt,
-            enabled = students.isNotEmpty() && !exportingAtt,
-            modifier = fw,
-            onClick = {
-                vm.loadAllAttendanceForExport { allAtt ->
-                    Export.csv(
-                        ctx,
-                        "attendance_${today()}.csv",
-                        listOf("Date", "Student", "Status"),
-                        allAtt.sortedBy { it.date }.map {
-                            listOf(
-                                it.date,
-                                name(it.studentId),
-                                ctx.getString(if (it.present) R.string.att_present else R.string.att_absent)
-                            )
-                        }
-                    )
-                }
-            }
-        )
-        AppPrimaryButton(
-            text = stringResource(R.string.export_holidays_csv),
-            modifier = fw,
-            enabled = holidays.isNotEmpty(),
-            onClick = {
-                Export.csv(
-                    ctx,
-                    "holidays_${today()}.csv",
-                    listOf("Date", "Title"),
-                    holidays.sortedBy { it.date }.map { listOf(it.date, it.title) }
-                )
-            }
-        )
-        AppPrimaryButton(
-            text = stringResource(R.string.export_progress_csv),
-            modifier = fw,
-            enabled = progress.isNotEmpty(),
-            onClick = {
-                Export.csv(
-                    ctx,
-                    "progress_${today()}.csv",
-                    listOf("Date", "Student", "Title", "Marks", "Maximum", "Percentage", "Note"),
-                    progress.sortedBy { it.date }.map { r ->
-                        val isScore = r.maxMarks > 0.0
-                        val pct = if (isScore) ((r.marks * 100.0) / r.maxMarks).toInt().toString() else ""
-                        listOf(
-                            r.date,
-                            name(r.studentId),
-                            r.title,
-                            if (isScore) formatScoreNumber(r.marks) else "",
-                            if (isScore) formatScoreNumber(r.maxMarks) else "",
-                            pct,
-                            r.note
-                        )
-                    }
-                )
-            }
-        )
-        Text(
-            stringResource(R.string.export_receipt_hint),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
+    ExportImportScreen(vm)
 }

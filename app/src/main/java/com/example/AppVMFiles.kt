@@ -18,7 +18,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
-import java.io.File
 
 private const val MAX_ATTACHMENT_BYTES = 700_000
 
@@ -112,11 +111,25 @@ fun AppVM.addHomework(
 }
 
 fun AppVM.openHomework(h: Homework) = io("homeworkData/${h.id}", OperationType.GET) {
-    val d = db.collection("homeworkData").document(h.id).get().await()
-    val b64 = d.getString("data") ?: run { message = str(R.string.common_file_not_found); return@io }
     val ctx = getApplication<Application>()
-    val f = File(File(ctx.cacheDir, "shared").apply { mkdirs() }, h.fileName.replace("/", "_"))
-    withContext(Dispatchers.IO) { f.writeBytes(Base64.decode(b64, Base64.DEFAULT)) }
+    val cached = withContext(Dispatchers.IO) {
+        AttachmentCache.get(ctx, AttachmentCache.KIND_HOMEWORK, h.id, h.fileName)
+    }
+    val f = if (cached != null) {
+        cached
+    } else {
+        val d = db.collection("homeworkData").document(h.id).get().await()
+        val b64 = d.getString("data") ?: run { message = str(R.string.common_file_not_found); return@io }
+        withContext(Dispatchers.IO) {
+            AttachmentCache.put(
+                ctx,
+                AttachmentCache.KIND_HOMEWORK,
+                h.id,
+                h.fileName,
+                Base64.decode(b64, Base64.DEFAULT)
+            )
+        }
+    }
     val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", f)
     ctx.startActivity(
         Intent(Intent.ACTION_VIEW).setDataAndType(uri, h.mime)
@@ -129,6 +142,9 @@ fun AppVM.deleteHomework(h: Homework) = io("homework/${h.id}", OperationType.DEL
     b.delete(db.collection("homework").document(h.id))
     b.delete(db.collection("homeworkData").document(h.id))
     b.commit().await()
+    withContext(Dispatchers.IO) {
+        AttachmentCache.remove(getApplication(), AttachmentCache.KIND_HOMEWORK, h.id, h.fileName)
+    }
     removeHomeworkFromOlder(h.id)
 }
 
@@ -237,11 +253,25 @@ fun AppVM.rejectClaim(c: PaymentClaim) {
 }
 
 fun AppVM.openClaimProof(c: PaymentClaim) = io("claimProofs/${c.id}", OperationType.GET) {
-    val d = db.collection("claimProofs").document(c.id).get().await()
-    val b64 = d.getString("data") ?: run { message = str(R.string.common_attachment_not_found); return@io }
     val ctx = getApplication<Application>()
-    val f = File(File(ctx.cacheDir, "shared").apply { mkdirs() }, c.proofName.replace("/", "_"))
-    withContext(Dispatchers.IO) { f.writeBytes(Base64.decode(b64, Base64.DEFAULT)) }
+    val cached = withContext(Dispatchers.IO) {
+        AttachmentCache.get(ctx, AttachmentCache.KIND_PROOF, c.id, c.proofName)
+    }
+    val f = if (cached != null) {
+        cached
+    } else {
+        val d = db.collection("claimProofs").document(c.id).get().await()
+        val b64 = d.getString("data") ?: run { message = str(R.string.common_attachment_not_found); return@io }
+        withContext(Dispatchers.IO) {
+            AttachmentCache.put(
+                ctx,
+                AttachmentCache.KIND_PROOF,
+                c.id,
+                c.proofName,
+                Base64.decode(b64, Base64.DEFAULT)
+            )
+        }
+    }
     val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", f)
     ctx.startActivity(
         Intent(Intent.ACTION_VIEW).setDataAndType(uri, c.proofMime)

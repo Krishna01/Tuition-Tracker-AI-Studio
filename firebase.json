@@ -2,7 +2,8 @@
   "firestore": [
     {
       "database": "ai-studio-android-tuitiont-69165754-b029-4a6e-8a8b-b05cd8cf9b68",
-      "rules": "firestore.rules"
+      "rules": "firestore.rules",
+      "indexes": "firestore.indexes.json"
     }
   ],
   "emulators": {

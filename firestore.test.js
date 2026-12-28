@@ -1039,13 +1039,42 @@ test('progress rules isolate linked children and allow teacher-only valid writes
   await assertFails(uDb.doc('progress/prog_1').get());
   await assertFails(uDb.collection('progress').get());
 
-  // Parent 1 can read own child (direct & single-field query)
+  // Parent 1 can read own child (direct, single-field, and createdAt-filtered worker query)
   await assertSucceeds(p1Db.doc('progress/prog_1').get());
   await assertSucceeds(p1Db.collection('progress').where('studentId', '==', 'stu_1').get());
+  const olderCutoff = new Date(past.getTime() - 60_000);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore(DATABASE_ID).doc('progress/prog_backdated').set({
+      studentId: 'stu_1',
+      title: 'Backdated Test',
+      date: '2025-01-15',
+      marks: 42,
+      maxMarks: 50,
+      note: 'Entered late',
+      createdAt: past,
+    });
+  });
+  const recentProgSnap = await assertSucceeds(
+    p1Db.collection('progress')
+      .where('studentId', '==', 'stu_1')
+      .where('createdAt', '>', olderCutoff)
+      .orderBy('createdAt', 'asc')
+      .get()
+  );
+  if (!recentProgSnap.docs.some((d) => d.id === 'prog_backdated')) {
+    throw new Error('Expected createdAt-filtered progress query to include backdated score');
+  }
 
   // Parent 1 CANNOT read child 2, unfiltered list, or write
   await assertFails(p1Db.doc('progress/prog_2').get());
   await assertFails(p1Db.collection('progress').where('studentId', '==', 'stu_2').get());
+  await assertFails(
+    p1Db.collection('progress')
+      .where('studentId', '==', 'stu_2')
+      .where('createdAt', '>', olderCutoff)
+      .orderBy('createdAt', 'asc')
+      .get()
+  );
   await assertFails(p1Db.collection('progress').get());
   await assertFails(p1Db.doc('progress/prog_new').set({
     studentId: 'stu_1',

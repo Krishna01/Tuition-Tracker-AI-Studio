@@ -15,7 +15,7 @@ import java.security.SecureRandom
 
 // ---------- Students ----------
 
-private fun genCode(): String {
+internal fun genCode(): String {
     val chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
     val r = SecureRandom()
     return (1..8).map { chars[r.nextInt(chars.length)] }.joinToString("")

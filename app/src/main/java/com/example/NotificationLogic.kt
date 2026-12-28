@@ -223,7 +223,7 @@ object NotificationLogic {
     ): List<AlertItem> = payments.mapNotNull { p ->
         if (p.id.isBlank() || p.studentId !in linkedIds) return@mapNotNull null
         val ts = p.createdAt?.toDate()?.time ?: 0L
-        if (!shouldIncludeTimestamp(ts, sinceMs)) return@mapNotNull null
+        if (ts <= 0L || !shouldIncludeTimestamp(ts, sinceMs)) return@mapNotNull null
         AlertItem(
             key = paymentKey(p.id),
             title = text.paymentTitle(studentName(studentNames, p.studentId, text)),

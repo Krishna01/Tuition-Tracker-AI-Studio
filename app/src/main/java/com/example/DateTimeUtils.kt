@@ -112,6 +112,21 @@ fun daysAgoIso(days: Int): String {
     )
 }
 
+internal fun dayBeforeIso(iso: String): String? {
+    val p = parseIsoDate(iso) ?: return null
+    val c = Calendar.getInstance(Locale.US)
+    c.clear()
+    c.set(p.first, p.second - 1, p.third)
+    c.add(Calendar.DAY_OF_YEAR, -1)
+    return String.format(
+        Locale.US,
+        "%04d-%02d-%02d",
+        c.get(Calendar.YEAR),
+        c.get(Calendar.MONTH) + 1,
+        c.get(Calendar.DAY_OF_MONTH)
+    )
+}
+
 internal fun isoToUtcMillis(iso: String): Long? {
     val p = parseIsoDate(iso) ?: return null
     val c = Calendar.getInstance(TimeZone.getTimeZone("UTC"))

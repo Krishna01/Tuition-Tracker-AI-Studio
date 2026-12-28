@@ -276,9 +276,12 @@ class NotificationWorker(
                 }
             }
 
-            // Single-field query -> zero composite index needed.
+            // Exact match to composite index: progress (studentId ASC, createdAt ASC)
+            // Filters by createdAt (not test date) so backdated scores/notes still notify.
             db.collection("progress")
                 .whereEqualTo("studentId", sid)
+                .whereGreaterThan("createdAt", sinceTs)
+                .orderBy("createdAt", Query.Direction.ASCENDING)
                 .get()
                 .await()
                 .documents
