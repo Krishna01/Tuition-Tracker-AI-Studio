@@ -2,46 +2,103 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Google Sign-In tokens always carry email_verified == true.
+    // ---------- Auth & identity helpers ----------
+    // Google Sign-In tokens carry email_verified == true. Email/password users
+    // must verify their email before accessing any document.
     function signedIn() {
       return request.auth != null && request.auth.token.email_verified == true;
     }
 
-    function hasProfile() {
-      return signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
-    }
-
-    function profile() {
-      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
-    }
-
-    function isAllowedTeacherEmail() {
+    function hasEmail() {
       return signedIn()
         && ('email' in request.auth.token)
         && request.auth.token.email is string
-        && request.auth.token.email.lower() in [
-          'bk.chaitanya01@gmail.com'
-        ];
+        && request.auth.token.email.size() > 0;
     }
 
-    function isTeacher() {
-      return hasProfile() && profile().role == 'TEACHER' && isAllowedTeacherEmail();
+    function emailLower() {
+      return request.auth.token.email.lower();
     }
 
-    function ownedIds(d) {
-      return d.get('studentIds', []);
+    // ---------- Path & tenant membership helpers ----------
+    function tuitionPath(tid) {
+      return /databases/$(database)/documents/tuitions/$(tid);
     }
 
-    function isParentOf(sid) {
-      return hasProfile() && profile().role == 'PARENT' && sid in ownedIds(profile());
+    function memberPath(tid, uid) {
+      return /databases/$(database)/documents/tuitions/$(tid)/members/$(uid);
     }
 
+    function invitePath(tid, email) {
+      return /databases/$(database)/documents/tuitions/$(tid)/invites/$(email);
+    }
+
+    function parentAccessPath(tid, uid) {
+      return /databases/$(database)/documents/tuitions/$(tid)/parentAccess/$(uid);
+    }
+
+    function codePath(code) {
+      return /databases/$(database)/documents/codes/$(code);
+    }
+
+    function studentPath(tid, sid) {
+      return /databases/$(database)/documents/tuitions/$(tid)/students/$(sid);
+    }
+
+    function tuitionActive(tid) {
+      return exists(tuitionPath(tid)) && get(tuitionPath(tid)).data.status == 'ACTIVE';
+    }
+
+    function isMember(tid) {
+      return signedIn() && exists(memberPath(tid, request.auth.uid));
+    }
+
+    function isOwner(tid) {
+      return isMember(tid) && get(memberPath(tid, request.auth.uid)).data.role == 'OWNER';
+    }
+
+    function isStaff(tid) {
+      return isMember(tid) && get(memberPath(tid, request.auth.uid)).data.role in ['OWNER', 'TEACHER'];
+    }
+
+    function isParentIn(tid) {
+      return signedIn() && exists(parentAccessPath(tid, request.auth.uid));
+    }
+
+    function isParentOf(tid, sid) {
+      return isParentIn(tid)
+        && sid in get(parentAccessPath(tid, request.auth.uid)).data.get('studentIds', []);
+    }
+
+    // ---------- Field validators ----------
     function isValidTimestampOrNull(v) {
       return v == null || (v is timestamp && v <= request.time);
     }
 
+    function isValidPastTimestamp(v) {
+      return v is timestamp && v <= request.time;
+    }
+
     function isBoundedString(v, maxLen) {
       return v is string && v.size() <= maxLen;
+    }
+
+    function isIsoDate(v) {
+      return v is string && v.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$');
+    }
+
+    function isValidCodeFormat(c) {
+      return c is string && c.matches('^[A-Z0-9]{8}$');
+    }
+
+    function isValidActiveParentCodeFor(c, tid, sid) {
+      return isValidCodeFormat(c)
+        && exists(codePath(c))
+        && get(codePath(c)).data.type == 'PARENT'
+        && get(codePath(c)).data.active == true
+        && get(codePath(c)).data.tuitionId == tid
+        && get(codePath(c)).data.studentId == sid
+        && exists(studentPath(tid, sid));
     }
 
     function isValidFeeEntry(e) {
@@ -97,7 +154,7 @@ service cloud.firestore {
         && d.amount is number && d.amount > 0 && d.amount <= 10000000
         && isBoundedString(d.mode, 40)
         && isBoundedString(d.get('note', ''), 300)
-        && (!('createdAt' in d) || (d.createdAt is timestamp && d.createdAt <= request.time));
+        && (!('createdAt' in d) || isValidPastTimestamp(d.createdAt));
     }
 
     function isValidHomework(d) {
@@ -114,7 +171,7 @@ service cloud.firestore {
         && d.uploadedBy in ['Teacher', 'Parent']
         && isBoundedString(d.date, 16) && d.date.size() > 0
         && isBoundedString(d.get('dueDate', ''), 16)
-        && (!('createdAt' in d) || (d.createdAt is timestamp && d.createdAt <= request.time));
+        && (!('createdAt' in d) || isValidPastTimestamp(d.createdAt));
     }
 
     function isValidClaim(d) {
@@ -130,8 +187,8 @@ service cloud.firestore {
         && d.status in ['PENDING', 'CONFIRMED', 'REJECTED']
         && isBoundedString(d.get('proofName', ''), 200)
         && isBoundedString(d.get('proofMime', ''), 120)
-        && (!('createdAt' in d) || (d.createdAt is timestamp && d.createdAt <= request.time))
-        && (!('decidedAt' in d) || (d.decidedAt is timestamp && d.decidedAt <= request.time));
+        && (!('createdAt' in d) || isValidPastTimestamp(d.createdAt))
+        && (!('decidedAt' in d) || isValidPastTimestamp(d.decidedAt));
     }
 
     function isValidAnnouncement(d) {
@@ -142,11 +199,7 @@ service cloud.firestore {
         && isBoundedString(d.date, 16) && d.date.size() > 0
         && isBoundedString(d.audience, 80) && d.audience.size() > 0
         && isBoundedString(d.get('validUntil', ''), 16)
-        && (!('createdAt' in d) || (d.createdAt is timestamp && d.createdAt <= request.time));
-    }
-
-    function isIsoDate(v) {
-      return v is string && v.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$');
+        && (!('createdAt' in d) || isValidPastTimestamp(d.createdAt));
     }
 
     function isValidHoliday(d, dateId) {
@@ -155,7 +208,7 @@ service cloud.firestore {
         && isIsoDate(dateId)
         && d.date == dateId
         && isBoundedString(d.title, 120) && d.title.size() > 0
-        && (!('createdAt' in d) || (d.createdAt is timestamp && d.createdAt <= request.time));
+        && (!('createdAt' in d) || isValidPastTimestamp(d.createdAt));
     }
 
     function isValidProgress(d) {
@@ -168,206 +221,446 @@ service cloud.firestore {
         && d.maxMarks is number && d.maxMarks >= 0 && d.maxMarks <= 10000
         && ((d.maxMarks == 0 && d.marks == 0) || (d.maxMarks > 0 && d.marks <= d.maxMarks))
         && isBoundedString(d.get('note', ''), 1000)
-        && (!('createdAt' in d) || (d.createdAt is timestamp && d.createdAt <= request.time));
+        && (!('createdAt' in d) || isValidPastTimestamp(d.createdAt));
     }
 
-    // Login profile. Created once by the account owner. Role is immutable.
+    function isValidUserProfile(d) {
+      return d.keys().hasAll(['name'])
+        && d.keys().hasOnly(['name', 'email', 'tuitionIds', 'childLinks', 'createdAt'])
+        && isBoundedString(d.name, 100) && d.name.size() > 0
+        && isBoundedString(d.get('email', ''), 254)
+        && (!('tuitionIds' in d) || (d.tuitionIds is list && d.tuitionIds.size() <= 20))
+        && (!('childLinks' in d) || (d.childLinks is list && d.childLinks.size() <= 30))
+        && (!('createdAt' in d) || isValidPastTimestamp(d.createdAt));
+    }
+
+    // ---------- Global user profile (convenience index only; NEVER trusted for authz) ----------
     match /users/{uid} {
       allow get: if signedIn() && request.auth.uid == uid;
       allow list: if false;
       allow create: if signedIn() && request.auth.uid == uid
         && !exists(/databases/$(database)/documents/users/$(uid))
-        && isBoundedString(request.resource.data.name, 100) && request.resource.data.name.size() > 0
-        && (!('createdAt' in request.resource.data)
-            || (request.resource.data.createdAt is timestamp && request.resource.data.createdAt <= request.time))
-        && (
-          (request.resource.data.role == 'TEACHER'
-            && isAllowedTeacherEmail()
-            && request.resource.data.keys().hasOnly(['role', 'name', 'createdAt']))
-          ||
-          (request.resource.data.role == 'PARENT'
-            && request.resource.data.keys().hasOnly(['role', 'name', 'studentIds', 'parentCode', 'createdAt'])
-            && isBoundedString(request.resource.data.parentCode, 16)
-            && request.resource.data.parentCode.size() == 8
-            && request.resource.data.studentIds is list
-            && request.resource.data.studentIds.size() == 1
-            && exists(/databases/$(database)/documents/codes/$(request.resource.data.parentCode))
-            && get(/databases/$(database)/documents/codes/$(request.resource.data.parentCode)).data.studentId
-               == request.resource.data.studentIds[0])
-        );
-      // A parent can add another child by entering a valid 8-char parent code.
+        && isValidUserProfile(request.resource.data);
       allow update: if signedIn() && request.auth.uid == uid
-        && resource.data.role == 'PARENT'
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['studentIds', 'lastCode'])
-        && request.resource.data.studentIds is list
-        && request.resource.data.studentIds.size() == ownedIds(resource.data).size() + 1
-        && request.resource.data.studentIds.size() <= 10
-        && request.resource.data.studentIds.hasAll(ownedIds(resource.data))
-        && isBoundedString(request.resource.data.lastCode, 16)
-        && request.resource.data.lastCode.size() == 8
-        && exists(/databases/$(database)/documents/codes/$(request.resource.data.lastCode))
-        && !(get(/databases/$(database)/documents/codes/$(request.resource.data.lastCode)).data.studentId
-             in ownedIds(resource.data))
-        && get(/databases/$(database)/documents/codes/$(request.resource.data.lastCode)).data.studentId
-           in request.resource.data.studentIds
-        && request.resource.data.studentIds.hasOnly(
-             ownedIds(resource.data).concat([
-               get(/databases/$(database)/documents/codes/$(request.resource.data.lastCode)).data.studentId
-             ])
-           );
-      // Account owner may delete their own profile (Play Store in-app account deletion).
-      // Re-creating a TEACHER profile still requires isAllowedTeacherEmail() above.
+        && isValidUserProfile(request.resource.data)
+        && request.resource.data.get('createdAt', null) == resource.data.get('createdAt', null);
       allow delete: if signedIn() && request.auth.uid == uid;
     }
 
-    // Parent invite codes: lookup by exact code only, never listable.
+    // ---------- Global parent invite code lookup (exact get only, revocable, never listable) ----------
     match /codes/{code} {
       allow get: if signedIn();
       allow list: if false;
-      allow create, update: if isTeacher()
-        && request.resource.data.keys().hasOnly(['studentId'])
-        && isBoundedString(request.resource.data.studentId, 128)
-        && request.resource.data.studentId.size() > 0;
-      allow delete: if isTeacher();
+      allow create: if signedIn()
+        && isValidCodeFormat(code)
+        && request.resource.data.keys().hasAll(['type', 'tuitionId', 'studentId', 'active', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['type', 'tuitionId', 'studentId', 'active', 'createdAt'])
+        && request.resource.data.type == 'PARENT'
+        && request.resource.data.active == true
+        && isBoundedString(request.resource.data.tuitionId, 128) && request.resource.data.tuitionId.size() > 0
+        && isBoundedString(request.resource.data.studentId, 128) && request.resource.data.studentId.size() > 0
+        && isOwner(request.resource.data.tuitionId)
+        && tuitionActive(request.resource.data.tuitionId)
+        && existsAfter(studentPath(request.resource.data.tuitionId, request.resource.data.studentId))
+        && isValidPastTimestamp(request.resource.data.createdAt);
+      // Owner revokes an active code (existing linked parents keep access; new links are blocked).
+      allow update: if isOwner(resource.data.tuitionId)
+        && resource.data.active == true
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active', 'revokedAt'])
+        && request.resource.data.active == false
+        && isValidPastTimestamp(request.resource.data.revokedAt);
+      allow delete: if isOwner(resource.data.tuitionId);
     }
 
-    match /students/{id} {
-      allow read: if isTeacher() || isParentOf(id);
-      allow create: if isTeacher() && isValidStudent(request.resource.data);
-      allow update: if (isTeacher() && isValidStudent(request.resource.data))
-        || (isParentOf(id)
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['phone', 'guardianName'])
-            && isBoundedString(request.resource.data.phone, 32)
-            && isBoundedString(request.resource.data.guardianName, 120));
-      allow delete: if isTeacher();
-    }
+    // ---------- Multi-tutor isolated workspace root ----------
+    match /tuitions/{tid} {
+      allow get: if isStaff(tid) || isParentIn(tid);
+      allow list: if false;
 
-    match /attendance/{id} {
-      allow read: if isTeacher() || isParentOf(resource.data.studentId);
-      allow create, update: if isTeacher() && isValidAttendance(request.resource.data);
-      allow delete: if isTeacher();
-    }
-
-    match /payments/{id} {
-      allow read: if isTeacher() || isParentOf(resource.data.studentId);
-      allow create: if isTeacher() && isValidPayment(request.resource.data);
-      allow update: if false;
-      allow delete: if isTeacher();
-    }
-
-    match /homework/{id} {
-      allow read: if isTeacher() || isParentOf(resource.data.studentId);
-      allow create: if isValidHomework(request.resource.data)
-        && (isTeacher()
-            || (isParentOf(request.resource.data.studentId)
-                && request.resource.data.uploadedBy == 'Parent'));
-      allow delete: if isTeacher()
-        || (isParentOf(resource.data.studentId) && resource.data.uploadedBy == 'Parent');
-      allow update: if false;
-    }
-
-    match /homeworkData/{id} {
-      allow read: if isTeacher() || isParentOf(resource.data.studentId);
-      allow create: if (isTeacher() || isParentOf(request.resource.data.studentId))
-        && request.resource.data.keys().hasAll(['studentId', 'data'])
-        && request.resource.data.keys().hasOnly(['studentId', 'data'])
-        && isBoundedString(request.resource.data.data, 1000000);
-      allow delete: if isTeacher()
-        || (isParentOf(resource.data.studentId)
-            && exists(/databases/$(database)/documents/homework/$(id))
-            && get(/databases/$(database)/documents/homework/$(id)).data.studentId == resource.data.studentId
-            && get(/databases/$(database)/documents/homework/$(id)).data.uploadedBy == 'Parent');
-      allow update: if false;
-    }
-
-    match /paymentClaims/{id} {
-      allow read: if isTeacher() || isParentOf(resource.data.studentId);
-      allow create: if isParentOf(request.resource.data.studentId)
-        && request.resource.data.status == 'PENDING'
-        && isValidClaim(request.resource.data);
-      allow update: if isTeacher()
-        && resource.data.status == 'PENDING'
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'decidedAt'])
-        && request.resource.data.status in ['CONFIRMED', 'REJECTED']
-        && (!('decidedAt' in request.resource.data)
-            || (request.resource.data.decidedAt is timestamp && request.resource.data.decidedAt <= request.time));
-      allow delete: if isTeacher();
-    }
-
-    match /claimProofs/{id} {
-      allow read: if isTeacher() || isParentOf(resource.data.studentId);
-      allow create: if isParentOf(request.resource.data.studentId)
-        && request.resource.data.keys().hasAll(['studentId', 'data'])
-        && request.resource.data.keys().hasOnly(['studentId', 'data'])
-        && isBoundedString(request.resource.data.data, 1000000);
-      allow delete: if isTeacher();
-      allow update: if false;
-    }
-
-    match /chats/{sid} {
-      allow read: if isTeacher() || isParentOf(sid);
-      allow create, update: if (isTeacher() || isParentOf(sid))
-        && request.resource.data.keys().hasOnly([
-          'lastText', 'lastAt', 'lastSenderRole', 'lastSenderName', 'teacherReadAt', 'parentReadAt'
+      // Any verified user can create a tuition and becomes its OWNER atomically.
+      // Per-tuition limits (maxStudents=200, maxStaff=10) are immutable by clients.
+      allow create: if signedIn()
+        && request.resource.data.keys().hasAll([
+          'name', 'ownerUid', 'status', 'studentCount', 'maxStudents', 'staffCount', 'maxStaff', 'createdAt'
         ])
-        && isBoundedString(request.resource.data.get('lastText', ''), 120)
-        && (!('lastAt' in request.resource.data) || isValidTimestampOrNull(request.resource.data.lastAt))
-        && (!('teacherReadAt' in request.resource.data) || isValidTimestampOrNull(request.resource.data.teacherReadAt))
-        && (!('parentReadAt' in request.resource.data) || isValidTimestampOrNull(request.resource.data.parentReadAt));
-      allow delete: if isTeacher();
-    }
+        && request.resource.data.keys().hasOnly([
+          'name', 'ownerUid', 'status', 'studentCount', 'maxStudents', 'staffCount', 'maxStaff', 'createdAt'
+        ])
+        && isBoundedString(request.resource.data.name, 100) && request.resource.data.name.size() > 0
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.status == 'ACTIVE'
+        && request.resource.data.studentCount == 0
+        && request.resource.data.maxStudents == 200
+        && request.resource.data.staffCount == 1
+        && request.resource.data.maxStaff == 10
+        && isValidPastTimestamp(request.resource.data.createdAt)
+        && existsAfter(memberPath(tid, request.auth.uid))
+        && getAfter(memberPath(tid, request.auth.uid)).data.role == 'OWNER';
 
-    match /messages/{id} {
-      allow read: if isTeacher() || isParentOf(resource.data.studentId);
-      allow create: if request.resource.data.keys().hasAll(['studentId', 'text', 'senderRole', 'senderName'])
-        && request.resource.data.keys().hasOnly(['studentId', 'text', 'senderRole', 'senderName', 'createdAt'])
-        && request.resource.data.text is string
-        && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 1000
-        && isBoundedString(request.resource.data.senderName, 100)
-        && (!('createdAt' in request.resource.data)
-            || (request.resource.data.createdAt is timestamp && request.resource.data.createdAt <= request.time))
-        && ((isTeacher() && request.resource.data.senderRole == 'TEACHER')
-            || (isParentOf(request.resource.data.studentId) && request.resource.data.senderRole == 'PARENT'));
-      allow delete: if isTeacher();
-      allow update: if false;
-    }
+      allow update: if (
+        // Owner updates name or marks status DELETING/ACTIVE
+        isOwner(tid)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'status'])
+          && isBoundedString(request.resource.data.name, 100) && request.resource.data.name.size() > 0
+          && request.resource.data.status in ['ACTIVE', 'DELETING']
+      ) || (
+        // Owner maintains studentCount within immutable [0, maxStudents]
+        isOwner(tid)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['studentCount'])
+          && request.resource.data.studentCount is int
+          && request.resource.data.studentCount >= 0
+          && request.resource.data.studentCount <= resource.data.maxStudents
+      ) || (
+        // Owner decrements staffCount when removing a supporting teacher
+        isOwner(tid)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['staffCount'])
+          && request.resource.data.staffCount is int
+          && request.resource.data.staffCount >= 1
+          && request.resource.data.staffCount < resource.data.staffCount
+      ) || (
+        // Supporting teacher decrements staffCount by 1 when leaving voluntarily
+        isStaff(tid)
+          && get(memberPath(tid, request.auth.uid)).data.role == 'TEACHER'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['staffCount'])
+          && request.resource.data.staffCount == resource.data.staffCount - 1
+          && request.resource.data.staffCount >= 1
+          && !existsAfter(memberPath(tid, request.auth.uid))
+      ) || (
+        // Verified invitee increments staffCount by exactly +1 while accepting a PENDING invite
+        hasEmail()
+          && !exists(memberPath(tid, request.auth.uid))
+          && resource.data.status == 'ACTIVE'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['staffCount'])
+          && request.resource.data.staffCount == resource.data.staffCount + 1
+          && request.resource.data.staffCount <= resource.data.maxStaff
+          && exists(invitePath(tid, emailLower()))
+          && get(invitePath(tid, emailLower())).data.status == 'PENDING'
+          && existsAfter(memberPath(tid, request.auth.uid))
+          && getAfter(memberPath(tid, request.auth.uid)).data.role == 'TEACHER'
+      );
 
-    match /presence/{sid} {
-      allow read: if isTeacher() || isParentOf(sid);
-      allow create, update: if isTeacher()
-        && request.resource.data.keys().hasOnly(['date', 'entryAt', 'exitAt'])
-        && isBoundedString(request.resource.data.get('date', ''), 16)
-        && isValidTimestampOrNull(request.resource.data.get('entryAt', null))
-        && isValidTimestampOrNull(request.resource.data.get('exitAt', null));
-      allow delete: if isTeacher();
-    }
+      allow delete: if isOwner(tid);
 
-    match /settings/{doc} {
-      allow read: if hasProfile();
-      allow create, update: if isTeacher()
-        && request.resource.data.keys().hasOnly(['upiId', 'payeeName', 'centreName'])
-        && isBoundedString(request.resource.data.get('upiId', ''), 120)
-        && isBoundedString(request.resource.data.get('payeeName', ''), 120)
-        && isBoundedString(request.resource.data.get('centreName', ''), 120);
-      allow delete: if isTeacher();
-    }
+      // ---------- Supporting teacher invites (verified email only, never codes) ----------
+      match /invites/{emailDoc} {
+        allow get: if isOwner(tid) || (hasEmail() && emailDoc == emailLower());
+        allow list: if isOwner(tid);
+        allow create: if isOwner(tid)
+          && tuitionActive(tid)
+          && emailDoc == emailDoc.lower()
+          && request.resource.data.keys().hasAll(['email', 'role', 'status', 'invitedBy', 'createdAt'])
+          && request.resource.data.keys().hasOnly(['email', 'role', 'status', 'invitedBy', 'createdAt'])
+          && request.resource.data.email == emailDoc
+          && isBoundedString(request.resource.data.email, 254) && request.resource.data.email.size() >= 3
+          && request.resource.data.role == 'TEACHER'
+          && request.resource.data.status == 'PENDING'
+          && request.resource.data.invitedBy == request.auth.uid
+          && isValidPastTimestamp(request.resource.data.createdAt);
+        allow update: if (
+          // Owner revokes a pending invite
+          isOwner(tid)
+            && resource.data.status == 'PENDING'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'revokedAt'])
+            && request.resource.data.status == 'REVOKED'
+            && isValidPastTimestamp(request.resource.data.revokedAt)
+        ) || (
+          // Invitee accepts their own PENDING invite atomically with creating members/{uid}
+          hasEmail()
+            && emailDoc == emailLower()
+            && tuitionActive(tid)
+            && resource.data.status == 'PENDING'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'acceptedBy', 'acceptedAt'])
+            && request.resource.data.status == 'ACCEPTED'
+            && request.resource.data.acceptedBy == request.auth.uid
+            && isValidPastTimestamp(request.resource.data.acceptedAt)
+            && existsAfter(memberPath(tid, request.auth.uid))
+            && getAfter(memberPath(tid, request.auth.uid)).data.role == 'TEACHER'
+        );
+        allow delete: if isOwner(tid);
+      }
 
-    match /announcements/{id} {
-      allow read: if hasProfile();
-      allow create, update: if isTeacher() && isValidAnnouncement(request.resource.data);
-      allow delete: if isTeacher();
-    }
+      // ---------- Staff memberships (source of truth for OWNER / TEACHER) ----------
+      match /members/{uid} {
+        allow get: if isStaff(tid) || (signedIn() && request.auth.uid == uid);
+        allow list: if isOwner(tid);
 
-    match /holidays/{date} {
-      allow read: if hasProfile();
-      allow create, update: if isTeacher() && isValidHoliday(request.resource.data, date);
-      allow delete: if isTeacher();
-    }
+        allow create: if (
+          // Brand-new tuition creator becomes OWNER in the same batch as creating /tuitions/{tid}
+          signedIn()
+            && request.auth.uid == uid
+            && !exists(tuitionPath(tid))
+            && existsAfter(tuitionPath(tid))
+            && getAfter(tuitionPath(tid)).data.ownerUid == uid
+            && getAfter(tuitionPath(tid)).data.status == 'ACTIVE'
+            && request.resource.data.keys().hasAll(['role', 'addedBy', 'addedAt'])
+            && request.resource.data.keys().hasOnly(['role', 'email', 'displayName', 'addedBy', 'addedAt'])
+            && request.resource.data.role == 'OWNER'
+            && request.resource.data.addedBy == uid
+            && isBoundedString(request.resource.data.get('email', ''), 254)
+            && isBoundedString(request.resource.data.get('displayName', ''), 100)
+            && isValidPastTimestamp(request.resource.data.addedAt)
+        ) || (
+          // Verified invitee accepts a PENDING invite in the same batch (role forced to TEACHER)
+          hasEmail()
+            && request.auth.uid == uid
+            && tuitionActive(tid)
+            && exists(invitePath(tid, emailLower()))
+            && get(invitePath(tid, emailLower())).data.status == 'PENDING'
+            && getAfter(invitePath(tid, emailLower())).data.status == 'ACCEPTED'
+            && getAfter(invitePath(tid, emailLower())).data.acceptedBy == uid
+            && getAfter(tuitionPath(tid)).data.staffCount == get(tuitionPath(tid)).data.staffCount + 1
+            && getAfter(tuitionPath(tid)).data.staffCount <= get(tuitionPath(tid)).data.maxStaff
+            && request.resource.data.keys().hasAll(['role', 'email', 'addedBy', 'addedAt'])
+            && request.resource.data.keys().hasOnly(['role', 'email', 'displayName', 'addedBy', 'addedAt'])
+            && request.resource.data.role == 'TEACHER'
+            && request.resource.data.email == emailLower()
+            && request.resource.data.addedBy == get(invitePath(tid, emailLower())).data.invitedBy
+            && isBoundedString(request.resource.data.get('displayName', ''), 100)
+            && isValidPastTimestamp(request.resource.data.addedAt)
+        );
 
-    match /progress/{id} {
-      allow read: if isTeacher() || isParentOf(resource.data.studentId);
-      allow create, update: if isTeacher() && isValidProgress(request.resource.data);
-      allow delete: if isTeacher();
+        // Roles are immutable; remove a supporting teacher by deleting their member doc.
+        allow update: if false;
+
+        allow delete: if (
+          // Owner removes a supporting teacher
+          isOwner(tid) && uid != request.auth.uid && resource.data.role == 'TEACHER'
+        ) || (
+          // Supporting teacher leaves voluntarily
+          signedIn() && request.auth.uid == uid && resource.data.role == 'TEACHER'
+        ) || (
+          // Owner removes own membership only during tuition deletion
+          isOwner(tid) && uid == request.auth.uid && get(tuitionPath(tid)).data.status == 'DELETING'
+        );
+      }
+
+      // ---------- Parent access inside this tuition (18+ & consent timestamp required) ----------
+      match /parentAccess/{uid} {
+        allow get: if (signedIn() && request.auth.uid == uid) || isOwner(tid);
+        allow list: if isOwner(tid);
+
+        allow create: if signedIn()
+          && request.auth.uid == uid
+          && tuitionActive(tid)
+          && request.resource.data.keys().hasAll([
+            'studentIds', 'lastCode', 'adultConfirmed', 'consentAccepted', 'consentAt', 'consentVersion'
+          ])
+          && request.resource.data.keys().hasOnly([
+            'studentIds', 'lastCode', 'adultConfirmed', 'consentAccepted', 'consentAt', 'consentVersion'
+          ])
+          && request.resource.data.adultConfirmed == true
+          && request.resource.data.consentAccepted == true
+          && isValidPastTimestamp(request.resource.data.consentAt)
+          && isBoundedString(request.resource.data.consentVersion, 20)
+          && request.resource.data.consentVersion.size() > 0
+          && request.resource.data.studentIds is list
+          && request.resource.data.studentIds.size() == 1
+          && isValidActiveParentCodeFor(
+               request.resource.data.lastCode,
+               tid,
+               request.resource.data.studentIds[0]
+             );
+
+        allow update: if signedIn() && request.auth.uid == uid && (
+          (
+            // Link another child inside this tuition via a valid active code
+            tuitionActive(tid)
+              && request.resource.data.diff(resource.data).affectedKeys()
+                   .hasOnly(['studentIds', 'lastCode', 'consentAt', 'consentVersion'])
+              && request.resource.data.studentIds is list
+              && request.resource.data.studentIds.size() == resource.data.studentIds.size() + 1
+              && request.resource.data.studentIds.size() <= 10
+              && request.resource.data.studentIds.hasAll(resource.data.studentIds)
+              && isValidCodeFormat(request.resource.data.lastCode)
+              && exists(codePath(request.resource.data.lastCode))
+              && isValidActiveParentCodeFor(
+                   request.resource.data.lastCode,
+                   tid,
+                   get(codePath(request.resource.data.lastCode)).data.studentId
+                 )
+              && !(get(codePath(request.resource.data.lastCode)).data.studentId in resource.data.studentIds)
+              && get(codePath(request.resource.data.lastCode)).data.studentId in request.resource.data.studentIds
+              && request.resource.data.studentIds.hasOnly(
+                   resource.data.studentIds.concat([
+                     get(codePath(request.resource.data.lastCode)).data.studentId
+                   ])
+                 )
+              && isValidPastTimestamp(request.resource.data.consentAt)
+              && isBoundedString(request.resource.data.consentVersion, 20)
+              && request.resource.data.consentVersion.size() > 0
+          ) || (
+            // Unlink a child (consent withdrawal)
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['studentIds'])
+              && request.resource.data.studentIds is list
+              && request.resource.data.studentIds.size() >= 1
+              && request.resource.data.studentIds.size() < resource.data.studentIds.size()
+              && resource.data.studentIds.hasAll(request.resource.data.studentIds)
+          )
+        );
+
+        allow delete: if (signedIn() && request.auth.uid == uid) || isOwner(tid);
+      }
+
+      // ---------- Students (owner manages CRUD; supporting teachers read only; parents edit contact) ----------
+      match /students/{sid} {
+        allow read: if isStaff(tid) || isParentOf(tid, sid);
+        allow create: if isOwner(tid)
+          && tuitionActive(tid)
+          && isValidStudent(request.resource.data)
+          && getAfter(tuitionPath(tid)).data.studentCount > get(tuitionPath(tid)).data.studentCount
+          && getAfter(tuitionPath(tid)).data.studentCount <= get(tuitionPath(tid)).data.maxStudents;
+        allow update: if (isOwner(tid) && tuitionActive(tid) && isValidStudent(request.resource.data))
+          || (isParentOf(tid, sid)
+              && tuitionActive(tid)
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['phone', 'guardianName'])
+              && isBoundedString(request.resource.data.phone, 32)
+              && isBoundedString(request.resource.data.guardianName, 120));
+        allow delete: if isOwner(tid);
+      }
+
+      // ---------- Attendance (staff manage; linked parent reads own child) ----------
+      match /attendance/{id} {
+        allow read: if isStaff(tid) || isParentOf(tid, resource.data.studentId);
+        allow create, update: if isStaff(tid) && tuitionActive(tid) && isValidAttendance(request.resource.data);
+        allow delete: if isStaff(tid);
+      }
+
+      // ---------- Presence / entry-exit (staff manage; linked parent reads own child) ----------
+      match /presence/{sid} {
+        allow read: if isStaff(tid) || isParentOf(tid, sid);
+        allow create, update: if isStaff(tid)
+          && tuitionActive(tid)
+          && request.resource.data.keys().hasOnly(['date', 'entryAt', 'exitAt'])
+          && isBoundedString(request.resource.data.get('date', ''), 16)
+          && isValidTimestampOrNull(request.resource.data.get('entryAt', null))
+          && isValidTimestampOrNull(request.resource.data.get('exitAt', null));
+        allow delete: if isStaff(tid);
+      }
+
+      // ---------- Payments (OWNER-ONLY for staff; linked parent reads own child) ----------
+      match /payments/{id} {
+        allow read: if isOwner(tid) || isParentOf(tid, resource.data.studentId);
+        allow create: if isOwner(tid) && tuitionActive(tid) && isValidPayment(request.resource.data);
+        allow update: if false;
+        allow delete: if isOwner(tid);
+      }
+
+      // ---------- Payment claims & proofs (OWNER-ONLY for staff; linked parent creates/reads own) ----------
+      match /paymentClaims/{id} {
+        allow read: if isOwner(tid) || isParentOf(tid, resource.data.studentId);
+        allow create: if isParentOf(tid, request.resource.data.studentId)
+          && tuitionActive(tid)
+          && request.resource.data.status == 'PENDING'
+          && isValidClaim(request.resource.data);
+        allow update: if isOwner(tid)
+          && tuitionActive(tid)
+          && resource.data.status == 'PENDING'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'decidedAt'])
+          && request.resource.data.status in ['CONFIRMED', 'REJECTED']
+          && (!('decidedAt' in request.resource.data) || isValidPastTimestamp(request.resource.data.decidedAt));
+        allow delete: if isOwner(tid);
+      }
+
+      match /claimProofs/{id} {
+        allow read: if isOwner(tid) || isParentOf(tid, resource.data.studentId);
+        allow create: if isParentOf(tid, request.resource.data.studentId)
+          && tuitionActive(tid)
+          && request.resource.data.keys().hasAll(['studentId', 'data'])
+          && request.resource.data.keys().hasOnly(['studentId', 'data'])
+          && isBoundedString(request.resource.data.data, 1000000);
+        allow update: if false;
+        allow delete: if isOwner(tid);
+      }
+
+      // ---------- Homework & files (staff + linked parent) ----------
+      match /homework/{id} {
+        allow read: if isStaff(tid) || isParentOf(tid, resource.data.studentId);
+        allow create: if tuitionActive(tid)
+          && isValidHomework(request.resource.data)
+          && ((isStaff(tid) && request.resource.data.uploadedBy == 'Teacher')
+              || (isParentOf(tid, request.resource.data.studentId) && request.resource.data.uploadedBy == 'Parent'));
+        allow update: if false;
+        allow delete: if isStaff(tid)
+          || (isParentOf(tid, resource.data.studentId) && resource.data.uploadedBy == 'Parent');
+      }
+
+      match /homeworkData/{id} {
+        allow read: if isStaff(tid) || isParentOf(tid, resource.data.studentId);
+        allow create: if tuitionActive(tid)
+          && (isStaff(tid) || isParentOf(tid, request.resource.data.studentId))
+          && request.resource.data.keys().hasAll(['studentId', 'data'])
+          && request.resource.data.keys().hasOnly(['studentId', 'data'])
+          && isBoundedString(request.resource.data.data, 1000000);
+        allow update: if false;
+        allow delete: if isStaff(tid)
+          || (isParentOf(tid, resource.data.studentId)
+              && exists(/databases/$(database)/documents/tuitions/$(tid)/homework/$(id))
+              && get(/databases/$(database)/documents/tuitions/$(tid)/homework/$(id)).data.studentId == resource.data.studentId
+              && get(/databases/$(database)/documents/tuitions/$(tid)/homework/$(id)).data.uploadedBy == 'Parent');
+      }
+
+      // ---------- Chats & messages (staff + linked parent; owner deletes) ----------
+      match /chats/{sid} {
+        allow read: if isStaff(tid) || isParentOf(tid, sid);
+        allow create, update: if (isStaff(tid) || isParentOf(tid, sid))
+          && tuitionActive(tid)
+          && request.resource.data.keys().hasOnly([
+            'lastText', 'lastAt', 'lastSenderRole', 'lastSenderName', 'teacherReadAt', 'parentReadAt'
+          ])
+          && isBoundedString(request.resource.data.get('lastText', ''), 120)
+          && (!('lastAt' in request.resource.data) || isValidTimestampOrNull(request.resource.data.lastAt))
+          && (!('teacherReadAt' in request.resource.data) || isValidTimestampOrNull(request.resource.data.teacherReadAt))
+          && (!('parentReadAt' in request.resource.data) || isValidTimestampOrNull(request.resource.data.parentReadAt));
+        allow delete: if isOwner(tid);
+      }
+
+      match /messages/{id} {
+        allow read: if isStaff(tid) || isParentOf(tid, resource.data.studentId);
+        allow create: if tuitionActive(tid)
+          && request.resource.data.keys().hasAll(['studentId', 'text', 'senderRole', 'senderName'])
+          && request.resource.data.keys().hasOnly(['studentId', 'text', 'senderRole', 'senderName', 'createdAt'])
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0 && request.resource.data.text.size() <= 1000
+          && isBoundedString(request.resource.data.senderName, 100)
+          && (!('createdAt' in request.resource.data) || isValidPastTimestamp(request.resource.data.createdAt))
+          && ((isStaff(tid) && request.resource.data.senderRole == 'TEACHER')
+              || (isParentOf(tid, request.resource.data.studentId) && request.resource.data.senderRole == 'PARENT'));
+        allow update: if false;
+        allow delete: if isOwner(tid);
+      }
+
+      // ---------- Progress (staff manage; linked parent reads own child) ----------
+      match /progress/{id} {
+        allow read: if isStaff(tid) || isParentOf(tid, resource.data.studentId);
+        allow create, update: if isStaff(tid) && tuitionActive(tid) && isValidProgress(request.resource.data);
+        allow delete: if isStaff(tid);
+      }
+
+      // ---------- Announcements (staff manage; parents in this tuition read) ----------
+      match /announcements/{id} {
+        allow read: if isStaff(tid) || isParentIn(tid);
+        allow create, update: if isStaff(tid) && tuitionActive(tid) && isValidAnnouncement(request.resource.data);
+        allow delete: if isStaff(tid);
+      }
+
+      // ---------- Holidays (owner manages; staff & parents in this tuition read) ----------
+      match /holidays/{date} {
+        allow read: if isStaff(tid) || isParentIn(tid);
+        allow create, update: if isOwner(tid) && tuitionActive(tid) && isValidHoliday(request.resource.data, date);
+        allow delete: if isOwner(tid);
+      }
+
+      // ---------- UPI & centre settings (OWNER-ONLY write; staff & parents in this tuition read) ----------
+      match /settings/{doc} {
+        allow read: if isStaff(tid) || isParentIn(tid);
+        allow create, update: if isOwner(tid)
+          && tuitionActive(tid)
+          && request.resource.data.keys().hasOnly(['upiId', 'payeeName', 'centreName'])
+          && isBoundedString(request.resource.data.get('upiId', ''), 120)
+          && isBoundedString(request.resource.data.get('payeeName', ''), 120)
+          && isBoundedString(request.resource.data.get('centreName', ''), 120);
+        allow delete: if isOwner(tid);
+      }
     }
   }
 }
