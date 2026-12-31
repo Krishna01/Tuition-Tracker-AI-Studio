@@ -49,8 +49,12 @@ service cloud.firestore {
       return exists(tuitionPath(tid)) && get(tuitionPath(tid)).data.status == 'ACTIVE';
     }
 
+    function tuitionNotDeleted(tid) {
+      return exists(tuitionPath(tid)) && get(tuitionPath(tid)).data.status in ['ACTIVE', 'DELETING'];
+    }
+
     function isMember(tid) {
-      return signedIn() && exists(memberPath(tid, request.auth.uid));
+      return signedIn() && tuitionNotDeleted(tid) && exists(memberPath(tid, request.auth.uid));
     }
 
     function isOwner(tid) {
@@ -62,7 +66,7 @@ service cloud.firestore {
     }
 
     function isParentIn(tid) {
-      return signedIn() && exists(parentAccessPath(tid, request.auth.uid));
+      return signedIn() && tuitionNotDeleted(tid) && exists(parentAccessPath(tid, request.auth.uid));
     }
 
     function isParentOf(tid, sid) {
@@ -249,7 +253,7 @@ service cloud.firestore {
 
     // ---------- Global parent invite code lookup (exact get only, revocable, never listable) ----------
     match /codes/{code} {
-      allow get: if signedIn();
+      allow get: if signedIn() && (resource == null || tuitionNotDeleted(resource.data.tuitionId));
       allow list: if false;
       allow create: if signedIn()
         && isValidCodeFormat(code)
@@ -274,12 +278,14 @@ service cloud.firestore {
 
     // ---------- Multi-tutor isolated workspace root ----------
     match /tuitions/{tid} {
-      allow get: if isStaff(tid) || isParentIn(tid);
+      allow get: if tuitionNotDeleted(tid) && (isStaff(tid) || isParentIn(tid));
       allow list: if false;
 
       // Any verified user can create a tuition and becomes its OWNER atomically.
       // Per-tuition limits (maxStudents=200, maxStaff=10) are immutable by clients.
+      // Existing tuition IDs (including DELETED tombstones) can never be reused.
       allow create: if signedIn()
+        && !exists(tuitionPath(tid))
         && request.resource.data.keys().hasAll([
           'name', 'ownerUid', 'status', 'studentCount', 'maxStudents', 'staffCount', 'maxStaff', 'createdAt'
         ])
@@ -297,53 +303,96 @@ service cloud.firestore {
         && existsAfter(memberPath(tid, request.auth.uid))
         && getAfter(memberPath(tid, request.auth.uid)).data.role == 'OWNER';
 
-      allow update: if (
-        // Owner updates name or marks status DELETING/ACTIVE
-        isOwner(tid)
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'status'])
-          && isBoundedString(request.resource.data.name, 100) && request.resource.data.name.size() > 0
-          && request.resource.data.status in ['ACTIVE', 'DELETING']
-      ) || (
-        // Owner maintains studentCount within immutable [0, maxStudents]
-        isOwner(tid)
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['studentCount'])
-          && request.resource.data.studentCount is int
-          && request.resource.data.studentCount >= 0
-          && request.resource.data.studentCount <= resource.data.maxStudents
-      ) || (
-        // Owner decrements staffCount when removing a supporting teacher
-        isOwner(tid)
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['staffCount'])
-          && request.resource.data.staffCount is int
-          && request.resource.data.staffCount >= 1
-          && request.resource.data.staffCount < resource.data.staffCount
-      ) || (
-        // Supporting teacher decrements staffCount by 1 when leaving voluntarily
-        isStaff(tid)
-          && get(memberPath(tid, request.auth.uid)).data.role == 'TEACHER'
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['staffCount'])
-          && request.resource.data.staffCount == resource.data.staffCount - 1
-          && request.resource.data.staffCount >= 1
-          && !existsAfter(memberPath(tid, request.auth.uid))
-      ) || (
-        // Verified invitee increments staffCount by exactly +1 while accepting a PENDING invite
-        hasEmail()
-          && !exists(memberPath(tid, request.auth.uid))
-          && resource.data.status == 'ACTIVE'
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['staffCount'])
-          && request.resource.data.staffCount == resource.data.staffCount + 1
-          && request.resource.data.staffCount <= resource.data.maxStaff
-          && exists(invitePath(tid, emailLower()))
-          && get(invitePath(tid, emailLower())).data.status == 'PENDING'
-          && existsAfter(memberPath(tid, request.auth.uid))
-          && getAfter(memberPath(tid, request.auth.uid)).data.role == 'TEACHER'
-      );
+      // Single shared helper keeps update checks far below the 1000-expression rule limit.
+      function canUpdateTuition() {
+        let before = resource.data;
+        let after = request.resource.data;
+        let keys = after.diff(before).affectedKeys();
+        let mPath = memberPath(tid, request.auth.uid);
+        let hasMember = signedIn() && exists(mPath);
+        let role = hasMember ? get(mPath).data.role : '';
+        return before.status in ['ACTIVE', 'DELETING'] && (
+          // 1. Owner updates name or toggles status between ACTIVE and DELETING
+          (role == 'OWNER'
+            && keys.hasOnly(['name', 'status'])
+            && isBoundedString(after.name, 100) && after.name.size() > 0
+            && after.status in ['ACTIVE', 'DELETING'])
+          // 2. Owner increments studentCount by +1 for one newly created student
+          || (role == 'OWNER'
+            && before.status == 'ACTIVE'
+            && keys.hasOnly(['studentCount', 'lastStudentOp', 'lastStudentId'])
+            && after.studentCount == before.studentCount + 1
+            && after.studentCount <= before.maxStudents
+            && after.lastStudentOp == 'CREATE'
+            && isBoundedString(after.lastStudentId, 128) && after.lastStudentId.size() > 0
+            && !exists(studentPath(tid, after.lastStudentId))
+            && existsAfter(studentPath(tid, after.lastStudentId)))
+          // 3. Owner decrements studentCount by -1 for one deleted student
+          || (role == 'OWNER'
+            && keys.hasOnly(['studentCount', 'lastStudentOp', 'lastStudentId'])
+            && after.studentCount == before.studentCount - 1
+            && after.studentCount >= 0
+            && after.lastStudentOp == 'DELETE'
+            && isBoundedString(after.lastStudentId, 128) && after.lastStudentId.size() > 0
+            && exists(studentPath(tid, after.lastStudentId))
+            && !existsAfter(studentPath(tid, after.lastStudentId)))
+          // 4. Owner removes exactly one supporting teacher (staffCount -1)
+          || (role == 'OWNER'
+            && keys.hasOnly(['staffCount', 'lastStaffOp', 'lastStaffUid'])
+            && after.staffCount == before.staffCount - 1
+            && after.staffCount >= 1
+            && after.lastStaffOp == 'REMOVE'
+            && isBoundedString(after.lastStaffUid, 128) && after.lastStaffUid.size() > 0
+            && after.lastStaffUid != request.auth.uid
+            && exists(memberPath(tid, after.lastStaffUid))
+            && get(memberPath(tid, after.lastStaffUid)).data.role == 'TEACHER'
+            && !existsAfter(memberPath(tid, after.lastStaffUid)))
+          // 5. Supporting teacher leaves voluntarily (staffCount -1)
+          || (role == 'TEACHER'
+            && keys.hasOnly(['staffCount', 'lastStaffOp', 'lastStaffUid'])
+            && after.staffCount == before.staffCount - 1
+            && after.staffCount >= 1
+            && after.lastStaffOp == 'REMOVE'
+            && after.lastStaffUid == request.auth.uid
+            && !existsAfter(mPath))
+          // 6. Verified invitee accepts PENDING invite (staffCount +1)
+          || (!hasMember
+            && hasEmail()
+            && before.status == 'ACTIVE'
+            && keys.hasOnly(['staffCount', 'lastStaffOp', 'lastStaffUid'])
+            && after.staffCount == before.staffCount + 1
+            && after.staffCount <= before.maxStaff
+            && after.lastStaffOp == 'ADD'
+            && after.lastStaffUid == request.auth.uid
+            && exists(invitePath(tid, emailLower()))
+            && get(invitePath(tid, emailLower())).data.status == 'PENDING'
+            && getAfter(invitePath(tid, emailLower())).data.status == 'ACCEPTED'
+            && getAfter(invitePath(tid, emailLower())).data.acceptedBy == request.auth.uid
+            && existsAfter(mPath)
+            && getAfter(mPath).data.role == 'TEACHER')
+          // 7. Finalize deletion: mark DELETED tombstone only when studentCount==0 & staffCount==1
+          || (role == 'OWNER'
+            && before.status == 'DELETING'
+            && before.studentCount == 0
+            && before.staffCount == 1
+            && keys.hasOnly(['status', 'staffCount', 'deletedAt', 'lastStaffOp', 'lastStaffUid'])
+            && after.status == 'DELETED'
+            && after.staffCount == 0
+            && after.lastStaffOp == 'DELETE_TUITION'
+            && after.lastStaffUid == request.auth.uid
+            && isValidPastTimestamp(after.deletedAt)
+            && !existsAfter(mPath))
+        );
+      }
 
-      allow delete: if isOwner(tid);
+      allow update: if canUpdateTuition();
+
+      // Tombstone: never allow deleting /tuitions/{tid} so tuition IDs can never be reused.
+      allow delete: if false;
 
       // ---------- Supporting teacher invites (verified email only, never codes) ----------
       match /invites/{emailDoc} {
-        allow get: if isOwner(tid) || (hasEmail() && emailDoc == emailLower());
+        allow get: if tuitionNotDeleted(tid) && (isOwner(tid) || (hasEmail() && emailDoc == emailLower()));
         allow list: if isOwner(tid);
         allow create: if isOwner(tid)
           && tuitionActive(tid)
@@ -381,7 +430,7 @@ service cloud.firestore {
 
       // ---------- Staff memberships (source of truth for OWNER / TEACHER) ----------
       match /members/{uid} {
-        allow get: if isStaff(tid) || (signedIn() && request.auth.uid == uid);
+        allow get: if tuitionNotDeleted(tid) && (isStaff(tid) || (signedIn() && request.auth.uid == uid));
         allow list: if isOwner(tid);
 
         allow create: if (
@@ -410,6 +459,8 @@ service cloud.firestore {
             && getAfter(invitePath(tid, emailLower())).data.acceptedBy == uid
             && getAfter(tuitionPath(tid)).data.staffCount == get(tuitionPath(tid)).data.staffCount + 1
             && getAfter(tuitionPath(tid)).data.staffCount <= get(tuitionPath(tid)).data.maxStaff
+            && getAfter(tuitionPath(tid)).data.get('lastStaffOp', '') == 'ADD'
+            && getAfter(tuitionPath(tid)).data.get('lastStaffUid', '') == uid
             && request.resource.data.keys().hasAll(['role', 'email', 'addedBy', 'addedAt'])
             && request.resource.data.keys().hasOnly(['role', 'email', 'displayName', 'addedBy', 'addedAt'])
             && request.resource.data.role == 'TEACHER'
@@ -422,21 +473,38 @@ service cloud.firestore {
         // Roles are immutable; remove a supporting teacher by deleting their member doc.
         allow update: if false;
 
-        allow delete: if (
-          // Owner removes a supporting teacher
-          isOwner(tid) && uid != request.auth.uid && resource.data.role == 'TEACHER'
-        ) || (
-          // Supporting teacher leaves voluntarily
-          signedIn() && request.auth.uid == uid && resource.data.role == 'TEACHER'
-        ) || (
-          // Owner removes own membership only during tuition deletion
-          isOwner(tid) && uid == request.auth.uid && get(tuitionPath(tid)).data.status == 'DELETING'
+        allow delete: if tuitionNotDeleted(tid) && (
+          (
+            // Owner removes exactly one supporting teacher atomically with staffCount -1
+            isOwner(tid) && uid != request.auth.uid && resource.data.role == 'TEACHER'
+              && getAfter(tuitionPath(tid)).data.staffCount == get(tuitionPath(tid)).data.staffCount - 1
+              && getAfter(tuitionPath(tid)).data.staffCount >= 1
+              && getAfter(tuitionPath(tid)).data.get('lastStaffOp', '') == 'REMOVE'
+              && getAfter(tuitionPath(tid)).data.get('lastStaffUid', '') == uid
+          ) || (
+            // Supporting teacher leaves voluntarily atomically with staffCount -1
+            signedIn() && request.auth.uid == uid && resource.data.role == 'TEACHER'
+              && getAfter(tuitionPath(tid)).data.staffCount == get(tuitionPath(tid)).data.staffCount - 1
+              && getAfter(tuitionPath(tid)).data.staffCount >= 1
+              && getAfter(tuitionPath(tid)).data.get('lastStaffOp', '') == 'REMOVE'
+              && getAfter(tuitionPath(tid)).data.get('lastStaffUid', '') == uid
+          ) || (
+            // Owner removes own membership only in the atomic batch that marks tuition DELETED
+            isOwner(tid) && uid == request.auth.uid
+              && get(tuitionPath(tid)).data.status == 'DELETING'
+              && get(tuitionPath(tid)).data.studentCount == 0
+              && get(tuitionPath(tid)).data.staffCount == 1
+              && getAfter(tuitionPath(tid)).data.status == 'DELETED'
+              && getAfter(tuitionPath(tid)).data.staffCount == 0
+              && getAfter(tuitionPath(tid)).data.get('lastStaffOp', '') == 'DELETE_TUITION'
+              && getAfter(tuitionPath(tid)).data.get('lastStaffUid', '') == uid
+          )
         );
       }
 
       // ---------- Parent access inside this tuition (18+ & consent timestamp required) ----------
       match /parentAccess/{uid} {
-        allow get: if (signedIn() && request.auth.uid == uid) || isOwner(tid);
+        allow get: if tuitionNotDeleted(tid) && ((signedIn() && request.auth.uid == uid) || isOwner(tid));
         allow list: if isOwner(tid);
 
         allow create: if signedIn()
@@ -461,7 +529,7 @@ service cloud.firestore {
                request.resource.data.studentIds[0]
              );
 
-        allow update: if signedIn() && request.auth.uid == uid && (
+        allow update: if tuitionNotDeleted(tid) && signedIn() && request.auth.uid == uid && (
           (
             // Link another child inside this tuition via a valid active code
             tuitionActive(tid)
@@ -498,7 +566,7 @@ service cloud.firestore {
           )
         );
 
-        allow delete: if (signedIn() && request.auth.uid == uid) || isOwner(tid);
+        allow delete: if tuitionNotDeleted(tid) && ((signedIn() && request.auth.uid == uid) || isOwner(tid));
       }
 
       // ---------- Students (owner manages CRUD; supporting teachers read only; parents edit contact) ----------
@@ -507,15 +575,22 @@ service cloud.firestore {
         allow create: if isOwner(tid)
           && tuitionActive(tid)
           && isValidStudent(request.resource.data)
-          && getAfter(tuitionPath(tid)).data.studentCount > get(tuitionPath(tid)).data.studentCount
-          && getAfter(tuitionPath(tid)).data.studentCount <= get(tuitionPath(tid)).data.maxStudents;
+          && getAfter(tuitionPath(tid)).data.studentCount == get(tuitionPath(tid)).data.studentCount + 1
+          && getAfter(tuitionPath(tid)).data.studentCount <= get(tuitionPath(tid)).data.maxStudents
+          && getAfter(tuitionPath(tid)).data.get('lastStudentOp', '') == 'CREATE'
+          && getAfter(tuitionPath(tid)).data.get('lastStudentId', '') == sid;
         allow update: if (isOwner(tid) && tuitionActive(tid) && isValidStudent(request.resource.data))
           || (isParentOf(tid, sid)
               && tuitionActive(tid)
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['phone', 'guardianName'])
               && isBoundedString(request.resource.data.phone, 32)
               && isBoundedString(request.resource.data.guardianName, 120));
-        allow delete: if isOwner(tid);
+        allow delete: if isOwner(tid)
+          && tuitionNotDeleted(tid)
+          && getAfter(tuitionPath(tid)).data.studentCount == get(tuitionPath(tid)).data.studentCount - 1
+          && getAfter(tuitionPath(tid)).data.studentCount >= 0
+          && getAfter(tuitionPath(tid)).data.get('lastStudentOp', '') == 'DELETE'
+          && getAfter(tuitionPath(tid)).data.get('lastStudentId', '') == sid;
       }
 
       // ---------- Attendance (staff manage; linked parent reads own child) ----------

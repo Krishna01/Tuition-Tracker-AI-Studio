@@ -134,3 +134,19 @@ The new `firestore.rules` removes the old hardcoded teacher email check (`isAllo
 - [ ] **Before public launch:** replace the testing-only consent checkbox with **verifiable parental consent (VPC)** and publish the updated `PRIVACY_POLICY.md`.
 
 **Rollback note:** Because existing data is test data and there are no legacy rules in `firestore.rules`, keep the previous APK and previous rules commit (if stored in Git) until Step 7 verification passes, or switch the app back to test mode before wiping.
+
+---
+
+## 8. Updated Rules Behavior for Import & Deletion (Step 1 Hardening)
+
+- **Tuition IDs are permanently non-reusable (`DELETED` tombstone):**
+  - `/tuitions/{tid}` has `allow delete: if false`.
+  - After all students (`studentCount == 0`) and supporting teachers (`staffCount == 1`) plus subcollection data are removed while `status == 'DELETING'`, a final atomic batch deletes `members/{ownerUid}` and marks `/tuitions/{tid}` as `status: 'DELETED'`, `staffCount: 0`, `deletedAt`, `lastStaffOp: 'DELETE_TUITION'`, `lastStaffUid: ownerUid`.
+  - Once `status == 'DELETED'`, all reads and writes to `/tuitions/{tid}`, its subcollections, and its `/codes/{code}` entries are permanently denied, and the tuition ID can never be recreated.
+- **CSV Import (Step 3–4 plan update):**
+  - **Students** must be imported **one atomic batch per student** (student doc + parent code + `tuitions/{tid}` update with `studentCount + 1`, `lastStudentOp: 'CREATE'`, `lastStudentId: sid`), with a clear progress indicator and cancel support.
+  - **Payments** and **Attendance** do not affect `studentCount`, so they continue saving in multi-row safe batches.
+- **Deletion & Staff Removal (Step 4 & Step 6 plan update):**
+  - Deleting a student runs **one atomic batch per student** (student doc + code + `studentCount - 1`, `lastStudentOp: 'DELETE'`, `lastStudentId: sid`), after/alongside cleaning that student's records.
+  - Removing or leaving as a supporting teacher runs **one atomic batch per teacher** (member doc + `staffCount - 1`, `lastStaffOp: 'REMOVE'`, `lastStaffUid: uid`).
+  - Finalizing tuition deletion runs only after `studentCount == 0` and `staffCount == 1`, marking `DELETED` instead of deleting `/tuitions/{tid}`.

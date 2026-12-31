@@ -289,7 +289,7 @@ test('supporting teacher cannot add themselves without a valid verified-email in
     b.update(invited.doc('tuitions/tA/invites/pending@example.com'), {
       status: 'ACCEPTED', acceptedBy: 'newTeacher', acceptedAt: ts,
     });
-    b.update(invited.doc('tuitions/tA'), { staffCount: 3 });
+    b.update(invited.doc('tuitions/tA'), { staffCount: 3, lastStaffOp: 'ADD', lastStaffUid: 'newTeacher' });
     await assertFails(b.commit());
   }
 
@@ -302,7 +302,7 @@ test('supporting teacher cannot add themselves without a valid verified-email in
     b.update(invited.doc('tuitions/tA/invites/pending@example.com'), {
       status: 'ACCEPTED', acceptedBy: 'newTeacher', acceptedAt: ts,
     });
-    b.update(invited.doc('tuitions/tA'), { staffCount: 3 });
+    b.update(invited.doc('tuitions/tA'), { staffCount: 3, lastStaffOp: 'ADD', lastStaffUid: 'newTeacher' });
     await assertSucceeds(b.commit());
   }
 
@@ -328,7 +328,7 @@ test('supporting teacher cannot add themselves without a valid verified-email in
     b.update(revUser.doc('tuitions/tA/invites/revoked@example.com'), {
       status: 'ACCEPTED', acceptedBy: 'revU', acceptedAt: ts,
     });
-    b.update(revUser.doc('tuitions/tA'), { staffCount: 4 });
+    b.update(revUser.doc('tuitions/tA'), { staffCount: 4, lastStaffOp: 'ADD', lastStaffUid: 'revU' });
     await assertFails(b.commit());
   }
 
@@ -349,7 +349,7 @@ test('supporting teacher cannot add themselves without a valid verified-email in
     b.update(overflow.doc('tuitions/tA/invites/overflow@example.com'), {
       status: 'ACCEPTED', acceptedBy: 'ovU', acceptedAt: ts,
     });
-    b.update(overflow.doc('tuitions/tA'), { staffCount: 11 });
+    b.update(overflow.doc('tuitions/tA'), { staffCount: 11, lastStaffOp: 'ADD', lastStaffUid: 'ovU' });
     await assertFails(b.commit());
   }
 });
@@ -493,7 +493,7 @@ test('one account can hold different roles across tuitions, student limits enfor
     b.set(multi.doc('codes/CODEC111'), {
       type: 'PARENT', tuitionId: 'tC', studentId: 'stuC1', active: true, createdAt: ts,
     });
-    b.update(multi.doc('tuitions/tC'), { studentCount: 1 });
+    b.update(multi.doc('tuitions/tC'), { studentCount: 1, lastStudentOp: 'CREATE', lastStudentId: 'stuC1' });
     await assertSucceeds(b.commit());
   }
 
@@ -508,15 +508,19 @@ test('one account can hold different roles across tuitions, student limits enfor
       monthlyFee: 800, guardianName: '', phone: '', grade: '5', subjects: '', notes: '',
       parentCode: 'CODEC222', batchTime: '',
     });
-    b.update(multi.doc('tuitions/tC'), { studentCount: 201 });
+    b.update(multi.doc('tuitions/tC'), { studentCount: 201, lastStudentOp: 'CREATE', lastStudentId: 'stuC2' });
     await assertFails(b.commit());
   }
+  // Restore exact real count (1 student) after overflow simulation
+  await testEnv.withSecurityRulesDisabled(async (raw) => {
+    await raw.firestore(DATABASE_ID).doc('tuitions/tC').update({ studentCount: 1 });
+  });
 
   // Supporting teacher leaving tA does NOT touch tC or tB
   {
     const b = multi.batch();
     b.delete(multi.doc('tuitions/tA/members/teacherA'));
-    b.update(multi.doc('tuitions/tA'), { staffCount: 1 });
+    b.update(multi.doc('tuitions/tA'), { staffCount: 1, lastStaffOp: 'REMOVE', lastStaffUid: 'teacherA' });
     await assertSucceeds(b.commit());
   }
   await assertFails(multi.doc('tuitions/tA/students/stuA1').get());
@@ -534,15 +538,31 @@ test('one account can hold different roles across tuitions, student limits enfor
       monthlyFee: 100, guardianName: '', phone: '', grade: '', subjects: '', notes: '',
       parentCode: '', batchTime: '',
     });
-    b.update(multi.doc('tuitions/tC'), { studentCount: 200 });
+    b.update(multi.doc('tuitions/tC'), { studentCount: 2, lastStudentOp: 'CREATE', lastStudentId: 'stuBlocked' });
     await assertFails(b.commit());
   }
-  await assertSucceeds(multi.doc('tuitions/tC/students/stuC1').delete());
-  await assertSucceeds(multi.doc('codes/CODEC111').delete());
+  // Cannot mark DELETED while studentCount > 0
   {
     const b = multi.batch();
     b.delete(multi.doc('tuitions/tC/members/teacherA'));
-    b.delete(multi.doc('tuitions/tC'));
+    b.update(multi.doc('tuitions/tC'), { status: 'DELETED', staffCount: 0, deletedAt: ts, lastStaffOp: 'DELETE_TUITION', lastStaffUid: 'teacherA' });
+    await assertFails(b.commit());
+  }
+  // Delete student atomically with studentCount -1 and named lastStudentId
+  {
+    const b = multi.batch();
+    b.delete(multi.doc('tuitions/tC/students/stuC1'));
+    b.update(multi.doc('tuitions/tC'), { studentCount: 0, lastStudentOp: 'DELETE', lastStudentId: 'stuC1' });
+    await assertSucceeds(b.commit());
+  }
+  await assertSucceeds(multi.doc('codes/CODEC111').delete());
+  // Deleting /tuitions/{tid} document is never allowed
+  await assertFails(multi.doc('tuitions/tC').delete());
+  // Finalize tuition deletion by marking DELETED tombstone atomically with deleting owner member doc
+  {
+    const b = multi.batch();
+    b.delete(multi.doc('tuitions/tC/members/teacherA'));
+    b.update(multi.doc('tuitions/tC'), { status: 'DELETED', staffCount: 0, deletedAt: ts, lastStaffOp: 'DELETE_TUITION', lastStaffUid: 'teacherA' });
     await assertSucceeds(b.commit());
   }
 
@@ -555,4 +575,246 @@ test('one account can hold different roles across tuitions, student limits enfor
   await assertFails(ownerB.doc('tuitions/tB/payments/payBad').set({
     studentId: 'stuB1', date: '2026-05-02', amount: 500, mode: 'Cash', note: '', createdAt: future(),
   }));
+});
+
+test('tuition ID tombstone: never deletable, never reusable, and all access blocked after DELETED', async () => {
+  await seedTwoTuitions();
+  const ts = past();
+  const ownerB = ctx('ownerB', 'ownerb@example.com');
+  const attacker = ctx('attacker', 'attacker@example.com');
+
+  // Cannot jump straight from ACTIVE -> DELETED
+  {
+    const b = ownerB.batch();
+    b.delete(ownerB.doc('tuitions/tB/members/ownerB'));
+    b.update(ownerB.doc('tuitions/tB'), {
+      status: 'DELETED', staffCount: 0, deletedAt: ts, lastStaffOp: 'DELETE_TUITION', lastStaffUid: 'ownerB',
+    });
+    await assertFails(b.commit());
+  }
+
+  // Cannot delete /tuitions/tB directly
+  await assertFails(ownerB.doc('tuitions/tB').delete());
+
+  // Mark DELETING, clean up stuB1 with exact -1, then try invalid finalize attempts
+  await assertSucceeds(ownerB.doc('tuitions/tB').update({ status: 'DELETING' }));
+  // Cannot delete owner member doc alone without marking DELETED
+  await assertFails(ownerB.doc('tuitions/tB/members/ownerB').delete());
+  // Cannot mark DELETED while studentCount == 1
+  {
+    const b = ownerB.batch();
+    b.delete(ownerB.doc('tuitions/tB/members/ownerB'));
+    b.update(ownerB.doc('tuitions/tB'), {
+      status: 'DELETED', staffCount: 0, deletedAt: ts, lastStaffOp: 'DELETE_TUITION', lastStaffUid: 'ownerB',
+    });
+    await assertFails(b.commit());
+  }
+  // Remove stuB1 properly (keep a stale code and stale parentAccess seeded below to test DELETED blocking)
+  {
+    const b = ownerB.batch();
+    b.delete(ownerB.doc('tuitions/tB/students/stuB1'));
+    b.update(ownerB.doc('tuitions/tB'), { studentCount: 0, lastStudentOp: 'DELETE', lastStudentId: 'stuB1' });
+    await assertSucceeds(b.commit());
+  }
+  // Cannot mark DELETED without deleting owner member doc
+  await assertFails(ownerB.doc('tuitions/tB').update({
+    status: 'DELETED', staffCount: 0, deletedAt: ts, lastStaffOp: 'DELETE_TUITION', lastStaffUid: 'ownerB',
+  }));
+  // Valid finalize -> DELETED tombstone
+  {
+    const b = ownerB.batch();
+    b.delete(ownerB.doc('tuitions/tB/members/ownerB'));
+    b.update(ownerB.doc('tuitions/tB'), {
+      status: 'DELETED', staffCount: 0, deletedAt: ts, lastStaffOp: 'DELETE_TUITION', lastStaffUid: 'ownerB',
+    });
+    await assertSucceeds(b.commit());
+  }
+
+  // Even if stale member/parent/invite/code/data docs exist, DELETED blocks ALL access
+  await testEnv.withSecurityRulesDisabled(async (raw) => {
+    const db = raw.firestore(DATABASE_ID);
+    await db.doc('tuitions/tB/members/ownerB').set({
+      role: 'OWNER', email: 'ownerb@example.com', displayName: 'Owner B', addedBy: 'ownerB', addedAt: ts,
+    });
+    await db.doc('tuitions/tB/members/ghostT').set({
+      role: 'TEACHER', email: 'ghost@example.com', displayName: 'Ghost', addedBy: 'ownerB', addedAt: ts,
+    });
+    await db.doc('tuitions/tB/parentAccess/ghostP').set({
+      studentIds: ['stuB1'], lastCode: 'CODEB111',
+      adultConfirmed: true, consentAccepted: true, consentAt: ts, consentVersion: '1.0',
+    });
+    await db.doc('tuitions/tB/invites/ghostinv@example.com').set({
+      email: 'ghostinv@example.com', role: 'TEACHER', status: 'PENDING', invitedBy: 'ownerB', createdAt: ts,
+    });
+    await db.doc('tuitions/tB/students/stuGhost').set({
+      name: 'Ghost', dob: '', joinDate: '2026-05-01', endDate: null,
+      monthlyFee: 100, guardianName: '', phone: '', grade: '1', subjects: '', notes: '',
+      parentCode: 'CODEB111', batchTime: '',
+    });
+  });
+
+  const ghostT = ctx('ghostT', 'ghost@example.com');
+  const ghostP = ctx('ghostP', 'ghostp@example.com');
+  const ghostInv = ctx('ghostInv', 'ghostinv@example.com');
+
+  // Former owner, teacher, parent, and invitee cannot read or write anything in DELETED tuition
+  for (const db of [ownerB, ghostT, ghostP, attacker]) {
+    await assertFails(db.doc('tuitions/tB').get());
+    await assertFails(db.doc('tuitions/tB/students/stuGhost').get());
+    await assertFails(db.doc('tuitions/tB/settings/payment').get());
+    await assertFails(db.doc('codes/CODEB111').get());
+  }
+  await assertFails(ownerB.doc('tuitions/tB/members/ownerB').get());
+  await assertFails(ghostT.doc('tuitions/tB/members/ghostT').get());
+  await assertFails(ghostP.doc('tuitions/tB/parentAccess/ghostP').get());
+  await assertFails(ghostInv.doc('tuitions/tB/invites/ghostinv@example.com').get());
+  await assertFails(ownerB.doc('tuitions/tB').update({ status: 'ACTIVE' }));
+  await assertFails(ownerB.doc('tuitions/tB').update({ name: 'Zombie' }));
+  await assertFails(ownerB.doc('tuitions/tB').delete());
+  await assertFails(ownerB.doc('tuitions/tB/students/stuGhost').delete());
+  await assertFails(ownerB.doc('codes/CODEB111').delete());
+  await assertFails(ghostP.doc('tuitions/tB/parentAccess/ghostP').delete());
+
+  // Reusing tuition ID tB fails for both the original owner and a new attacker
+  for (const [uid, db] of [['ownerB', ownerB], ['attacker', attacker]]) {
+    const b = db.batch();
+    b.set(db.doc('tuitions/tB'), {
+      name: 'Reused', ownerUid: uid, status: 'ACTIVE',
+      studentCount: 0, maxStudents: 200, staffCount: 1, maxStaff: 10, createdAt: ts,
+    });
+    b.set(db.doc(`tuitions/tB/members/${uid}`), {
+      role: 'OWNER', email: `${uid}@example.com`, addedBy: uid, addedAt: ts,
+    });
+    await assertFails(b.commit());
+  }
+
+  // Tuition A remains completely unaffected
+  const ownerA = ctx('ownerA', 'ownera@example.com');
+  await assertSucceeds(ownerA.doc('tuitions/tA/students/stuA1').get());
+  // Lookup of a non-existent code still works (resource == null)
+  await assertSucceeds(ownerA.doc('codes/ZZZZ9999').get());
+});
+
+test('counter anti-tampering: blocks batch-adding/deleting multiple students, removing multiple staff, and resets', async () => {
+  await seedTwoTuitions();
+  const ts = past();
+  const ownerA = ctx('ownerA', 'ownera@example.com');
+  const stu = (name) => ({
+    name, dob: '', joinDate: '2026-05-01', endDate: null,
+    monthlyFee: 500, guardianName: '', phone: '', grade: '5', subjects: '', notes: '',
+    parentCode: '', batchTime: '',
+  });
+
+  // Seed a second supporting teacher in tA (staffCount becomes 3)
+  await testEnv.withSecurityRulesDisabled(async (raw) => {
+    const db = raw.firestore(DATABASE_ID);
+    await db.doc('tuitions/tA').update({ staffCount: 3 });
+    await db.doc('tuitions/tA/members/teacherA2').set({
+      role: 'TEACHER', email: 'teachera2@example.com', displayName: 'Teacher A2', addedBy: 'ownerA', addedAt: ts,
+    });
+  });
+
+  // --- STUDENT COUNTER ATTACKS ---
+  // 1. Resetting studentCount directly to 0 fails
+  await assertFails(ownerA.doc('tuitions/tA').update({ studentCount: 0 }));
+  // 2. Bumping studentCount +1 without creating the named student fails
+  await assertFails(ownerA.doc('tuitions/tA').update({ studentCount: 3, lastStudentOp: 'CREATE', lastStudentId: 'fakeStu' }));
+  // 3. Creating a student without touching studentCount fails
+  await assertFails(ownerA.doc('tuitions/tA/students/stuSolo').set(stu('Solo')));
+  // 4. Adding TWO students in one batch while bumping studentCount by +1 (naming only first) fails
+  {
+    const b = ownerA.batch();
+    b.set(ownerA.doc('tuitions/tA/students/stuX1'), stu('X1'));
+    b.set(ownerA.doc('tuitions/tA/students/stuX2'), stu('X2'));
+    b.update(ownerA.doc('tuitions/tA'), { studentCount: 3, lastStudentOp: 'CREATE', lastStudentId: 'stuX1' });
+    await assertFails(b.commit());
+  }
+  // 5. Adding TWO students in one batch while bumping studentCount by +2 fails
+  {
+    const b = ownerA.batch();
+    b.set(ownerA.doc('tuitions/tA/students/stuX1'), stu('X1'));
+    b.set(ownerA.doc('tuitions/tA/students/stuX2'), stu('X2'));
+    b.update(ownerA.doc('tuitions/tA'), { studentCount: 4, lastStudentOp: 'CREATE', lastStudentId: 'stuX1' });
+    await assertFails(b.commit());
+  }
+  // 6. Deleting a student without decrementing studentCount fails
+  await assertFails(ownerA.doc('tuitions/tA/students/stuA1').delete());
+  // 7. Decrementing studentCount -1 without deleting the named student fails
+  await assertFails(ownerA.doc('tuitions/tA').update({ studentCount: 1, lastStudentOp: 'DELETE', lastStudentId: 'stuA1' }));
+  // 8. Deleting TWO students in one batch while decrementing by -1 (naming only first) fails
+  {
+    const b = ownerA.batch();
+    b.delete(ownerA.doc('tuitions/tA/students/stuA1'));
+    b.delete(ownerA.doc('tuitions/tA/students/stuA2'));
+    b.update(ownerA.doc('tuitions/tA'), { studentCount: 1, lastStudentOp: 'DELETE', lastStudentId: 'stuA1' });
+    await assertFails(b.commit());
+  }
+  // 9. Deleting TWO students in one batch while decrementing by -2 fails
+  {
+    const b = ownerA.batch();
+    b.delete(ownerA.doc('tuitions/tA/students/stuA1'));
+    b.delete(ownerA.doc('tuitions/tA/students/stuA2'));
+    b.update(ownerA.doc('tuitions/tA'), { studentCount: 0, lastStudentOp: 'DELETE', lastStudentId: 'stuA1' });
+    await assertFails(b.commit());
+  }
+  // Valid single student create (+1) & valid single student delete (-1) succeed
+  {
+    const b = ownerA.batch();
+    b.set(ownerA.doc('tuitions/tA/students/stuGood'), stu('Good'));
+    b.update(ownerA.doc('tuitions/tA'), { studentCount: 3, lastStudentOp: 'CREATE', lastStudentId: 'stuGood' });
+    await assertSucceeds(b.commit());
+  }
+  {
+    const b = ownerA.batch();
+    b.delete(ownerA.doc('tuitions/tA/students/stuGood'));
+    b.update(ownerA.doc('tuitions/tA'), { studentCount: 2, lastStudentOp: 'DELETE', lastStudentId: 'stuGood' });
+    await assertSucceeds(b.commit());
+  }
+
+  // --- STAFF COUNTER ATTACKS ---
+  // 1. Resetting/decrementing staffCount without deleting the named teacher fails
+  await assertFails(ownerA.doc('tuitions/tA').update({ staffCount: 1 }));
+  await assertFails(ownerA.doc('tuitions/tA').update({ staffCount: 2, lastStaffOp: 'REMOVE', lastStaffUid: 'teacherA' }));
+  // 2. Removing a teacher without decrementing staffCount fails
+  await assertFails(ownerA.doc('tuitions/tA/members/teacherA').delete());
+  // 3. Removing TWO teachers in one batch while decrementing by -1 (naming only first) fails
+  {
+    const b = ownerA.batch();
+    b.delete(ownerA.doc('tuitions/tA/members/teacherA'));
+    b.delete(ownerA.doc('tuitions/tA/members/teacherA2'));
+    b.update(ownerA.doc('tuitions/tA'), { staffCount: 2, lastStaffOp: 'REMOVE', lastStaffUid: 'teacherA' });
+    await assertFails(b.commit());
+  }
+  // 4. Removing TWO teachers in one batch while decrementing by -2 fails
+  {
+    const b = ownerA.batch();
+    b.delete(ownerA.doc('tuitions/tA/members/teacherA'));
+    b.delete(ownerA.doc('tuitions/tA/members/teacherA2'));
+    b.update(ownerA.doc('tuitions/tA'), { staffCount: 1, lastStaffOp: 'REMOVE', lastStaffUid: 'teacherA' });
+    await assertFails(b.commit());
+  }
+  // 5. Removing a teacher naming the WRONG uid fails
+  {
+    const b = ownerA.batch();
+    b.delete(ownerA.doc('tuitions/tA/members/teacherA'));
+    b.update(ownerA.doc('tuitions/tA'), { staffCount: 2, lastStaffOp: 'REMOVE', lastStaffUid: 'teacherA2' });
+    await assertFails(b.commit());
+  }
+  // 6. Valid single teacher removal (-1, naming that teacher) succeeds; second one also succeeds
+  {
+    const b = ownerA.batch();
+    b.delete(ownerA.doc('tuitions/tA/members/teacherA2'));
+    b.update(ownerA.doc('tuitions/tA'), { staffCount: 2, lastStaffOp: 'REMOVE', lastStaffUid: 'teacherA2' });
+    await assertSucceeds(b.commit());
+  }
+  // 7. Cannot mark DELETED while staffCount == 2 even after marking DELETING
+  await assertSucceeds(ownerA.doc('tuitions/tA').update({ status: 'DELETING' }));
+  {
+    const b = ownerA.batch();
+    b.delete(ownerA.doc('tuitions/tA/members/ownerA'));
+    b.update(ownerA.doc('tuitions/tA'), {
+      status: 'DELETED', staffCount: 0, deletedAt: ts, lastStaffOp: 'DELETE_TUITION', lastStaffUid: 'ownerA',
+    });
+    await assertFails(b.commit());
+  }
 });
