@@ -138,14 +138,17 @@ internal fun AppVM.updateAttendanceInCaches(sid: String, date: String, present: 
 // ---------- Teacher bounded / paginated listeners ----------
 
 internal fun AppVM.attachTeacherAttendanceListener() {
+    val tid = currentTuitionIdOrNull() ?: return
+    val token = scopeToken
     // Recent attendance window only (single-field inequality -> zero composite index)
     addReg(
         "attendance",
-        db.collection("attendance")
+        tuitionCol(TuitionPaths.SUB_ATTENDANCE, tid)
             .whereGreaterThanOrEqualTo("date", _attendanceCutoff)
             .addSnapshotListener { snap, err ->
+                if (token != scopeToken) return@addSnapshotListener
                 if (err != null) {
-                    handleFirestoreError(err, OperationType.LIST, "attendance")
+                    handleFirestoreError(err, OperationType.LIST, TuitionPaths.subPath(tid, TuitionPaths.SUB_ATTENDANCE))
                     markError("attendance", err)
                     return@addSnapshotListener
                 }
@@ -161,14 +164,17 @@ internal fun AppVM.attachTeacherAttendanceListener() {
 }
 
 internal fun AppVM.attachTeacherPaymentsListener(onlyMissingHistory: Boolean = false) {
+    val tid = currentTuitionIdOrNull() ?: return
+    val token = scopeToken
     // Recent payments live listener + one-shot historical fetch (payments are immutable in rules)
     addReg(
         "payments",
-        db.collection("payments")
+        tuitionCol(TuitionPaths.SUB_PAYMENTS, tid)
             .whereGreaterThanOrEqualTo("date", _paymentsCutoff)
             .addSnapshotListener { snap, err ->
+                if (token != scopeToken) return@addSnapshotListener
                 if (err != null) {
-                    handleFirestoreError(err, OperationType.LIST, "payments")
+                    handleFirestoreError(err, OperationType.LIST, TuitionPaths.subPath(tid, TuitionPaths.SUB_PAYMENTS))
                     markError("payments", err)
                     return@addSnapshotListener
                 }
@@ -188,15 +194,18 @@ internal fun AppVM.attachTeacherPaymentsListener(onlyMissingHistory: Boolean = f
 }
 
 internal fun AppVM.attachTeacherHomeworkListener() {
+    val tid = currentTuitionIdOrNull() ?: return
+    val token = scopeToken
     // Homework latest page (single-field orderBy -> zero composite index)
     addReg(
         "homework",
-        db.collection("homework")
+        tuitionCol(TuitionPaths.SUB_HOMEWORK, tid)
             .orderBy("date", Query.Direction.DESCENDING)
             .limit(LIST_PAGE_SIZE)
             .addSnapshotListener { snap, err ->
+                if (token != scopeToken) return@addSnapshotListener
                 if (err != null) {
-                    handleFirestoreError(err, OperationType.LIST, "homework")
+                    handleFirestoreError(err, OperationType.LIST, TuitionPaths.subPath(tid, TuitionPaths.SUB_HOMEWORK))
                     markError("homework", err)
                     return@addSnapshotListener
                 }
@@ -217,14 +226,17 @@ internal fun AppVM.attachTeacherHomeworkListener() {
 }
 
 internal fun AppVM.attachTeacherClaimsListeners() {
+    val tid = currentTuitionIdOrNull() ?: return
+    val token = scopeToken
     // Claims: always watch ALL pending claims live (zero composite index) + newest decided/all page
     addReg(
         "paymentClaims",
-        db.collection("paymentClaims")
+        tuitionCol(TuitionPaths.SUB_PAYMENT_CLAIMS, tid)
             .whereEqualTo("status", "PENDING")
             .addSnapshotListener { snap, err ->
+                if (token != scopeToken) return@addSnapshotListener
                 if (err != null) {
-                    handleFirestoreError(err, OperationType.LIST, "paymentClaims")
+                    handleFirestoreError(err, OperationType.LIST, TuitionPaths.subPath(tid, TuitionPaths.SUB_PAYMENT_CLAIMS))
                     markError("paymentClaims", err)
                     return@addSnapshotListener
                 }
@@ -240,12 +252,13 @@ internal fun AppVM.attachTeacherClaimsListeners() {
     )
     addReg(
         "paymentClaims",
-        db.collection("paymentClaims")
+        tuitionCol(TuitionPaths.SUB_PAYMENT_CLAIMS, tid)
             .orderBy("date", Query.Direction.DESCENDING)
             .limit(LIST_PAGE_SIZE)
             .addSnapshotListener { snap, err ->
+                if (token != scopeToken) return@addSnapshotListener
                 if (err != null) {
-                    handleFirestoreError(err, OperationType.LIST, "paymentClaims")
+                    handleFirestoreError(err, OperationType.LIST, TuitionPaths.subPath(tid, TuitionPaths.SUB_PAYMENT_CLAIMS))
                     markError("paymentClaims", err)
                     return@addSnapshotListener
                 }
@@ -274,12 +287,15 @@ internal fun AppVM.attachTeacherPaginatedListeners() {
 // ---------- Parent per-child bounded / paginated listeners ----------
 
 internal fun AppVM.attachParentStudentDoc(sid: String, allKidsOrder: List<String>) {
+    val tid = currentTuitionIdOrNull() ?: return
+    val token = scopeToken
     val total = allKidsOrder.size
     addReg(
         "students",
-        db.collection("students").document(sid).addSnapshotListener { d, err ->
+        tuitionCol(TuitionPaths.SUB_STUDENTS, tid).document(sid).addSnapshotListener { d, err ->
+            if (token != scopeToken) return@addSnapshotListener
             if (err != null) {
-                handleFirestoreError(err, OperationType.GET, "students/$sid")
+                handleFirestoreError(err, OperationType.GET, TuitionPaths.docPath(tid, TuitionPaths.SUB_STUDENTS, sid))
                 markError("students", err)
                 return@addSnapshotListener
             }
@@ -296,13 +312,16 @@ internal fun AppVM.attachParentStudentDoc(sid: String, allKidsOrder: List<String
 }
 
 internal fun AppVM.attachParentChatDoc(sid: String, allKidsOrder: List<String>) {
+    val tid = currentTuitionIdOrNull() ?: return
+    val token = scopeToken
     val total = allKidsOrder.size
     val behavior = DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
     addReg(
         "chats",
-        db.collection("chats").document(sid).addSnapshotListener { d, err ->
+        tuitionCol(TuitionPaths.SUB_CHATS, tid).document(sid).addSnapshotListener { d, err ->
+            if (token != scopeToken) return@addSnapshotListener
             if (err != null) {
-                handleFirestoreError(err, OperationType.GET, "chats/$sid")
+                handleFirestoreError(err, OperationType.GET, TuitionPaths.docPath(tid, TuitionPaths.SUB_CHATS, sid))
                 markError("chats", err)
                 return@addSnapshotListener
             }
@@ -319,13 +338,16 @@ internal fun AppVM.attachParentChatDoc(sid: String, allKidsOrder: List<String>) 
 }
 
 internal fun AppVM.attachParentPresenceDoc(sid: String, allKidsOrder: List<String>) {
+    val tid = currentTuitionIdOrNull() ?: return
+    val token = scopeToken
     val total = allKidsOrder.size
     val behavior = DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
     addReg(
         "presence",
-        db.collection("presence").document(sid).addSnapshotListener { d, err ->
+        tuitionCol(TuitionPaths.SUB_PRESENCE, tid).document(sid).addSnapshotListener { d, err ->
+            if (token != scopeToken) return@addSnapshotListener
             if (err != null) {
-                handleFirestoreError(err, OperationType.GET, "presence/$sid")
+                handleFirestoreError(err, OperationType.GET, TuitionPaths.docPath(tid, TuitionPaths.SUB_PRESENCE, sid))
                 markError("presence", err)
                 return@addSnapshotListener
             }
@@ -342,14 +364,17 @@ internal fun AppVM.attachParentPresenceDoc(sid: String, allKidsOrder: List<Strin
 }
 
 internal fun AppVM.attachParentAttendanceListener(sid: String, total: Int) {
+    val tid = currentTuitionIdOrNull() ?: return
+    val token = scopeToken
     addReg(
         "attendance",
-        db.collection("attendance")
+        tuitionCol(TuitionPaths.SUB_ATTENDANCE, tid)
             .whereEqualTo("studentId", sid)
             .whereGreaterThanOrEqualTo("date", _attendanceCutoff)
             .addSnapshotListener { snap, err ->
+                if (token != scopeToken) return@addSnapshotListener
                 if (err != null) {
-                    handleFirestoreError(err, OperationType.LIST, "attendance")
+                    handleFirestoreError(err, OperationType.LIST, TuitionPaths.subPath(tid, TuitionPaths.SUB_ATTENDANCE))
                     markError("attendance", err)
                     return@addSnapshotListener
                 }
@@ -366,15 +391,18 @@ internal fun AppVM.attachParentAttendanceListener(sid: String, total: Int) {
 }
 
 internal fun AppVM.attachParentPaymentsListener(sid: String, total: Int, onlyMissingHistory: Boolean = false) {
+    val tid = currentTuitionIdOrNull() ?: return
+    val token = scopeToken
     val behavior = DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
     addReg(
         "payments",
-        db.collection("payments")
+        tuitionCol(TuitionPaths.SUB_PAYMENTS, tid)
             .whereEqualTo("studentId", sid)
             .whereGreaterThanOrEqualTo("date", _paymentsCutoff)
             .addSnapshotListener { snap, err ->
+                if (token != scopeToken) return@addSnapshotListener
                 if (err != null) {
-                    handleFirestoreError(err, OperationType.LIST, "payments")
+                    handleFirestoreError(err, OperationType.LIST, TuitionPaths.subPath(tid, TuitionPaths.SUB_PAYMENTS))
                     markError("payments", err)
                     return@addSnapshotListener
                 }
@@ -399,16 +427,19 @@ internal fun AppVM.attachParentPaymentsListener(sid: String, total: Int, onlyMis
 }
 
 internal fun AppVM.attachParentHomeworkListener(sid: String, total: Int) {
+    val tid = currentTuitionIdOrNull() ?: return
+    val token = scopeToken
     val behavior = DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
     addReg(
         "homework",
-        db.collection("homework")
+        tuitionCol(TuitionPaths.SUB_HOMEWORK, tid)
             .whereEqualTo("studentId", sid)
             .orderBy("date", Query.Direction.DESCENDING)
             .limit(LIST_PAGE_SIZE)
             .addSnapshotListener { snap, err ->
+                if (token != scopeToken) return@addSnapshotListener
                 if (err != null) {
-                    handleFirestoreError(err, OperationType.LIST, "homework")
+                    handleFirestoreError(err, OperationType.LIST, TuitionPaths.subPath(tid, TuitionPaths.SUB_HOMEWORK))
                     markError("homework", err)
                     return@addSnapshotListener
                 }
@@ -432,16 +463,19 @@ internal fun AppVM.attachParentHomeworkListener(sid: String, total: Int) {
 }
 
 internal fun AppVM.attachParentClaimsListener(sid: String, total: Int) {
+    val tid = currentTuitionIdOrNull() ?: return
+    val token = scopeToken
     val behavior = DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
     addReg(
         "paymentClaims",
-        db.collection("paymentClaims")
+        tuitionCol(TuitionPaths.SUB_PAYMENT_CLAIMS, tid)
             .whereEqualTo("studentId", sid)
             .orderBy("date", Query.Direction.DESCENDING)
             .limit(LIST_PAGE_SIZE)
             .addSnapshotListener { snap, err ->
+                if (token != scopeToken) return@addSnapshotListener
                 if (err != null) {
-                    handleFirestoreError(err, OperationType.LIST, "paymentClaims")
+                    handleFirestoreError(err, OperationType.LIST, TuitionPaths.subPath(tid, TuitionPaths.SUB_PAYMENT_CLAIMS))
                     markError("paymentClaims", err)
                     return@addSnapshotListener
                 }
@@ -465,15 +499,18 @@ internal fun AppVM.attachParentClaimsListener(sid: String, total: Int) {
 }
 
 internal fun AppVM.attachParentProgressListener(sid: String, total: Int) {
+    val tid = currentTuitionIdOrNull() ?: return
+    val token = scopeToken
     val behavior = DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
     // Single-field query -> zero composite index needed.
     addReg(
         "progress",
-        db.collection("progress")
+        tuitionCol(TuitionPaths.SUB_PROGRESS, tid)
             .whereEqualTo("studentId", sid)
             .addSnapshotListener { snap, err ->
+                if (token != scopeToken) return@addSnapshotListener
                 if (err != null) {
-                    handleFirestoreError(err, OperationType.LIST, "progress")
+                    handleFirestoreError(err, OperationType.LIST, TuitionPaths.subPath(tid, TuitionPaths.SUB_PROGRESS))
                     markError("progress", err)
                     return@addSnapshotListener
                 }
@@ -545,14 +582,17 @@ internal fun AppVM.retryParentSection(section: String, allKidsOrder: List<String
 // ---------- Announcements paginated listener + loader ----------
 
 internal fun AppVM.attachAnnouncementsListener() {
+    val tid = currentTuitionIdOrNull() ?: return
+    val token = scopeToken
     addReg(
         "announcements",
-        db.collection("announcements")
+        tuitionCol(TuitionPaths.SUB_ANNOUNCEMENTS, tid)
             .orderBy("date", Query.Direction.DESCENDING)
             .limit(LIST_PAGE_SIZE)
             .addSnapshotListener { snap, err ->
+                if (token != scopeToken) return@addSnapshotListener
                 if (err != null) {
-                    handleFirestoreError(err, OperationType.LIST, "announcements")
+                    handleFirestoreError(err, OperationType.LIST, TuitionPaths.subPath(tid, TuitionPaths.SUB_ANNOUNCEMENTS))
                     markError("announcements", err)
                     return@addSnapshotListener
                 }
@@ -573,17 +613,20 @@ internal fun AppVM.attachAnnouncementsListener() {
 }
 
 fun AppVM.loadMoreAnnouncements() {
+    val tid = currentTuitionIdOrNull() ?: return
+    val token = scopeToken
     val cursor = oldestAnnouncementDoc ?: return
     if (loadingMoreAnnouncements.value || !hasMoreAnnouncements.value) return
     loadingMoreAnnouncements.value = true
     viewModelScope.launch {
         try {
-            val snap = db.collection("announcements")
+            val snap = tuitionCol(TuitionPaths.SUB_ANNOUNCEMENTS, tid)
                 .orderBy("date", Query.Direction.DESCENDING)
                 .startAfter(cursor)
                 .limit(LIST_PAGE_SIZE)
                 .get()
                 .await()
+            if (token != scopeToken) return@launch
             val page = snap.documents.mapNotNull { d ->
                 d.toObject(Announcement::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.copy(id = d.id)
             }
@@ -594,10 +637,11 @@ fun AppVM.loadMoreAnnouncements() {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.LIST, "announcements")
+            if (token != scopeToken) return@launch
+            handleFirestoreError(e, OperationType.LIST, TuitionPaths.subPath(tid, TuitionPaths.SUB_ANNOUNCEMENTS))
             message = friendlyErr(e, R.string.err_load_older_announcements)
         } finally {
-            loadingMoreAnnouncements.value = false
+            if (token == scopeToken) loadingMoreAnnouncements.value = false
         }
     }
 }
@@ -606,6 +650,8 @@ fun AppVM.loadMoreAnnouncements() {
 
 fun AppVM.loadMoreHomework() {
     val u = user ?: return
+    val tid = currentTuitionIdOrNull() ?: return
+    val token = scopeToken
     if (loadingMoreHomework.value || !hasMoreHomework.value) return
     loadingMoreHomework.value = true
     viewModelScope.launch {
@@ -613,15 +659,17 @@ fun AppVM.loadMoreHomework() {
             val keys = if (u.role == "TEACHER") listOf(TEACHER_KEY) else u.children()
             val behavior = DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
             for (key in keys) {
+                if (token != scopeToken) return@launch
                 if (homeworkHasMoreByKey[key] != true) continue
                 val cursor = homeworkCursors[key] ?: continue
-                var q: Query = db.collection("homework")
+                var q: Query = tuitionCol(TuitionPaths.SUB_HOMEWORK, tid)
                 if (key != TEACHER_KEY) q = q.whereEqualTo("studentId", key)
                 val snap = q.orderBy("date", Query.Direction.DESCENDING)
                     .startAfter(cursor)
                     .limit(LIST_PAGE_SIZE)
                     .get()
                     .await()
+                if (token != scopeToken) return@launch
                 val page = snap.documents.mapNotNull { d -> d.toObject(Homework::class.java, behavior)?.copy(id = d.id) }
                 olderHomeworkByKey[key] = olderHomeworkByKey[key].orEmpty() + page
                 homeworkCursors[key] = snap.documents.lastOrNull() ?: cursor
@@ -631,10 +679,11 @@ fun AppVM.loadMoreHomework() {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.LIST, "homework")
+            if (token != scopeToken) return@launch
+            handleFirestoreError(e, OperationType.LIST, TuitionPaths.subPath(tid, TuitionPaths.SUB_HOMEWORK))
             message = friendlyErr(e, R.string.err_load_older_homework)
         } finally {
-            loadingMoreHomework.value = false
+            if (token == scopeToken) loadingMoreHomework.value = false
         }
     }
 }
@@ -643,6 +692,8 @@ fun AppVM.loadMoreHomework() {
 
 fun AppVM.loadMoreClaims() {
     val u = user ?: return
+    val tid = currentTuitionIdOrNull() ?: return
+    val token = scopeToken
     if (loadingMoreClaims.value || !hasMoreClaims.value) return
     loadingMoreClaims.value = true
     viewModelScope.launch {
@@ -650,15 +701,17 @@ fun AppVM.loadMoreClaims() {
             val keys = if (u.role == "TEACHER") listOf(TEACHER_KEY) else u.children()
             val behavior = DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
             for (key in keys) {
+                if (token != scopeToken) return@launch
                 if (claimHasMoreByKey[key] != true) continue
                 val cursor = claimCursors[key] ?: continue
-                var q: Query = db.collection("paymentClaims")
+                var q: Query = tuitionCol(TuitionPaths.SUB_PAYMENT_CLAIMS, tid)
                 if (key != TEACHER_KEY) q = q.whereEqualTo("studentId", key)
                 val snap = q.orderBy("date", Query.Direction.DESCENDING)
                     .startAfter(cursor)
                     .limit(LIST_PAGE_SIZE)
                     .get()
                     .await()
+                if (token != scopeToken) return@launch
                 val page = snap.documents.mapNotNull { d -> d.toObject(PaymentClaim::class.java, behavior)?.copy(id = d.id) }
                 olderClaimsByKey[key] = olderClaimsByKey[key].orEmpty() + page
                 claimCursors[key] = snap.documents.lastOrNull() ?: cursor
@@ -668,10 +721,11 @@ fun AppVM.loadMoreClaims() {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.LIST, "paymentClaims")
+            if (token != scopeToken) return@launch
+            handleFirestoreError(e, OperationType.LIST, TuitionPaths.subPath(tid, TuitionPaths.SUB_PAYMENT_CLAIMS))
             message = friendlyErr(e, R.string.err_load_older_claims)
         } finally {
-            loadingMoreClaims.value = false
+            if (token == scopeToken) loadingMoreClaims.value = false
         }
     }
 }
@@ -679,11 +733,14 @@ fun AppVM.loadMoreClaims() {
 // ---------- One-shot historical payments (keeps fee totals 100% accurate without permanent listener) ----------
 
 private fun AppVM.loadHistoricalPayments(key: String, studentId: String?, expectedTotal: Int) {
+    val tid = currentTuitionIdOrNull() ?: return
+    val token = scopeToken
     viewModelScope.launch {
         try {
-            var q: Query = db.collection("payments")
+            var q: Query = tuitionCol(TuitionPaths.SUB_PAYMENTS, tid)
             if (studentId != null) q = q.whereEqualTo("studentId", studentId)
             val snap = q.whereLessThan("date", _paymentsCutoff).get().await()
+            if (token != scopeToken) return@launch
             historicalPaymentsByKey[key] = snap.documents.mapNotNull { d ->
                 d.toObject(Payment::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)?.copy(id = d.id)
             }
@@ -695,7 +752,8 @@ private fun AppVM.loadHistoricalPayments(key: String, studentId: String?, expect
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.LIST, "payments")
+            if (token != scopeToken) return@launch
+            handleFirestoreError(e, OperationType.LIST, TuitionPaths.subPath(tid, TuitionPaths.SUB_PAYMENTS))
             markError("payments", e)
         }
     }
@@ -704,6 +762,8 @@ private fun AppVM.loadHistoricalPayments(key: String, studentId: String?, expect
 // ---------- On-demand cached attendance fetchers ----------
 
 fun AppVM.loadAttendanceMonth(studentId: String, month: YearMonthKey) {
+    val tid = currentTuitionIdOrNull() ?: return
+    val token = scopeToken
     val start = month.isoDay(1)
     val end = month.isoDay(month.lengthOfMonth())
     val queryEnd = attendanceHistoryQueryEnd(start, end, _attendanceCutoff) ?: return
@@ -713,12 +773,13 @@ fun AppVM.loadAttendanceMonth(studentId: String, month: YearMonthKey) {
     attendanceHistoryError.value = null
     viewModelScope.launch {
         try {
-            val snap = db.collection("attendance")
+            val snap = tuitionCol(TuitionPaths.SUB_ATTENDANCE, tid)
                 .whereEqualTo("studentId", studentId)
                 .whereGreaterThanOrEqualTo("date", start)
                 .whereLessThanOrEqualTo("date", queryEnd)
                 .get()
                 .await()
+            if (token != scopeToken) return@launch
             attendanceMonthCache[cacheKey] = snap.documents.mapNotNull { d ->
                 d.toObject(Attendance::class.java)?.copy(id = d.id)
             }
@@ -726,24 +787,28 @@ fun AppVM.loadAttendanceMonth(studentId: String, month: YearMonthKey) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.LIST, "attendance")
+            if (token != scopeToken) return@launch
+            handleFirestoreError(e, OperationType.LIST, TuitionPaths.subPath(tid, TuitionPaths.SUB_ATTENDANCE))
             attendanceHistoryError.value = friendlyErr(e, R.string.err_load_attendance_month, month.fullMonthName())
         } finally {
-            loadingAttendanceHistory.value = false
+            if (token == scopeToken) loadingAttendanceHistory.value = false
         }
     }
 }
 
 fun AppVM.loadAttendanceDate(date: String) {
+    val tid = currentTuitionIdOrNull() ?: return
+    val token = scopeToken
     if (date >= _attendanceCutoff || date in attendanceDateCache) return
     loadingAttendanceHistory.value = true
     attendanceHistoryError.value = null
     viewModelScope.launch {
         try {
-            val snap = db.collection("attendance")
+            val snap = tuitionCol(TuitionPaths.SUB_ATTENDANCE, tid)
                 .whereEqualTo("date", date)
                 .get()
                 .await()
+            if (token != scopeToken) return@launch
             attendanceDateCache[date] = snap.documents.mapNotNull { d ->
                 d.toObject(Attendance::class.java)?.copy(id = d.id)
             }
@@ -751,15 +816,18 @@ fun AppVM.loadAttendanceDate(date: String) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.LIST, "attendance")
+            if (token != scopeToken) return@launch
+            handleFirestoreError(e, OperationType.LIST, TuitionPaths.subPath(tid, TuitionPaths.SUB_ATTENDANCE))
             attendanceHistoryError.value = friendlyErr(e, R.string.err_load_attendance_date, date)
         } finally {
-            loadingAttendanceHistory.value = false
+            if (token == scopeToken) loadingAttendanceHistory.value = false
         }
     }
 }
 
 fun AppVM.loadAttendanceForAllStudentsMonth(month: YearMonthKey) {
+    val tid = currentTuitionIdOrNull() ?: return
+    val token = scopeToken
     val start = month.isoDay(1)
     val end = month.isoDay(month.lengthOfMonth())
     val queryEnd = attendanceHistoryQueryEnd(start, end, _attendanceCutoff) ?: return
@@ -769,11 +837,12 @@ fun AppVM.loadAttendanceForAllStudentsMonth(month: YearMonthKey) {
     summaryAttendanceError.value = null
     viewModelScope.launch {
         try {
-            val snap = db.collection("attendance")
+            val snap = tuitionCol(TuitionPaths.SUB_ATTENDANCE, tid)
                 .whereGreaterThanOrEqualTo("date", start)
                 .whereLessThanOrEqualTo("date", queryEnd)
                 .get()
                 .await()
+            if (token != scopeToken) return@launch
             attendanceSummaryMonthCache[cacheKey] = snap.documents.mapNotNull { d ->
                 d.toObject(Attendance::class.java)?.copy(id = d.id)
             }
@@ -781,15 +850,18 @@ fun AppVM.loadAttendanceForAllStudentsMonth(month: YearMonthKey) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.LIST, "attendance")
+            if (token != scopeToken) return@launch
+            handleFirestoreError(e, OperationType.LIST, TuitionPaths.subPath(tid, TuitionPaths.SUB_ATTENDANCE))
             summaryAttendanceError.value = friendlyErr(e, R.string.err_load_attendance_month, month.fullMonthName())
         } finally {
-            loadingSummaryAttendance.value = false
+            if (token == scopeToken) loadingSummaryAttendance.value = false
         }
     }
 }
 
 fun AppVM.loadAllAttendanceForExport(onResult: (List<Attendance>) -> Unit) {
+    val tid = currentTuitionIdOrNull() ?: return
+    val token = scopeToken
     if (loadingExportAttendance.value) return
     loadingExportAttendance.value = true
     viewModelScope.launch {
@@ -799,30 +871,33 @@ fun AppVM.loadAllAttendanceForExport(onResult: (List<Attendance>) -> Unit) {
                 hasRecentSnapshot = TEACHER_KEY in recentAttendanceByKey
             )
             val all = if (reuseRecent) {
-                val older = exportOlderAttendanceCache ?: db.collection("attendance")
+                val older = exportOlderAttendanceCache ?: tuitionCol(TuitionPaths.SUB_ATTENDANCE, tid)
                     .whereLessThan("date", _attendanceCutoff)
                     .get()
                     .await()
                     .documents
                     .mapNotNull { d -> d.toObject(Attendance::class.java)?.copy(id = d.id) }
-                    .also { exportOlderAttendanceCache = it }
+                    .also { if (token == scopeToken) exportOlderAttendanceCache = it }
                 mergeAttendanceRecords(recentAttendanceByKey[TEACHER_KEY].orEmpty(), older)
             } else {
-                val snap = db.collection("attendance").get().await()
+                val snap = tuitionCol(TuitionPaths.SUB_ATTENDANCE, tid).get().await()
+                if (token != scopeToken) return@launch
                 val fetched = snap.documents.mapNotNull { d ->
                     d.toObject(Attendance::class.java)?.copy(id = d.id)
                 }
                 exportOlderAttendanceCache = fetched.filter { it.date < _attendanceCutoff }
                 fetched
             }
+            if (token != scopeToken) return@launch
             onResult(all)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.LIST, "attendance")
+            if (token != scopeToken) return@launch
+            handleFirestoreError(e, OperationType.LIST, TuitionPaths.subPath(tid, TuitionPaths.SUB_ATTENDANCE))
             message = friendlyErr(e, R.string.err_load_export_attendance)
         } finally {
-            loadingExportAttendance.value = false
+            if (token == scopeToken) loadingExportAttendance.value = false
         }
     }
 }

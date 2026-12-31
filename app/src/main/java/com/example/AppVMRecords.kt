@@ -22,9 +22,12 @@ internal fun genCode(): String {
 }
 
 fun AppVM.saveStudent(s: Student, onDone: ((Boolean) -> Unit)? = null) = ioResult("students", onDone = onDone) {
-    val ref = if (s.id.isBlank()) db.collection("students").document() else db.collection("students").document(s.id)
+    val tid = requireTuitionId()
+    val tRef = tuitionDocRef(tid)
+    val studentsCol = tuitionCol(TuitionPaths.SUB_STUDENTS, tid)
+    val isCreate = s.id.isBlank()
+    val ref = if (isCreate) studentsCol.document() else studentsCol.document(s.id)
     val code = if (s.parentCode.isBlank()) genCode() else s.parentCode
-    val b = db.batch()
     val data = mutableMapOf<String, Any?>(
         "name" to s.name,
         "dob" to s.dob,
@@ -43,43 +46,80 @@ fun AppVM.saveStudent(s: Student, onDone: ((Boolean) -> Unit)? = null) = ioResul
     if (cleanHistory.isNotEmpty()) {
         data["feeHistory"] = cleanHistory.map { mapOf("from" to it.from, "fee" to it.fee) }
     }
-    b.set(ref, data)
-    b.set(db.collection("codes").document(code), mapOf("studentId" to ref.id))
-    b.commit().await()
+    if (isCreate) {
+        db.runTransaction { tx ->
+            val tSnap = tx.get(tRef)
+            val currentCount = tSnap.getLong("studentCount") ?: 0L
+            val maxStudents = tSnap.getLong("maxStudents") ?: MAX_STUDENTS_PER_TUITION
+            if (tSnap.getString("status") != TUITION_STATUS_ACTIVE) {
+                throw IllegalStateException("Tuition is not active")
+            }
+            if (currentCount >= maxStudents) {
+                throw IllegalStateException("Student limit reached ($maxStudents)")
+            }
+            tx.set(ref, data)
+            tx.set(TuitionPaths.codeDoc(db, code), TuitionPaths.parentCodePayload(tid, ref.id))
+            tx.update(tRef, TuitionPaths.studentCreateTuitionUpdate(currentCount + 1L, ref.id))
+            null
+        }.await()
+    } else {
+        if (s.parentCode.isBlank()) {
+            val b = db.batch()
+            b.set(ref, data)
+            b.set(TuitionPaths.codeDoc(db, code), TuitionPaths.parentCodePayload(tid, ref.id))
+            b.commit().await()
+        } else {
+            ref.set(data).await()
+        }
+    }
     true
 }
 
 /** Makes a fresh parent code. Parents already linked keep their access. */
 fun AppVM.newParentCode(s: Student) = io("students/${s.id}", OperationType.UPDATE) {
+    val tid = requireTuitionId()
     val code = genCode()
     val b = db.batch()
-    if (s.parentCode.isNotBlank()) b.delete(db.collection("codes").document(s.parentCode))
-    b.set(db.collection("codes").document(code), mapOf("studentId" to s.id))
-    b.update(db.collection("students").document(s.id), "parentCode", code)
+    if (s.parentCode.isNotBlank()) b.delete(TuitionPaths.codeDoc(db, s.parentCode))
+    b.set(TuitionPaths.codeDoc(db, code), TuitionPaths.parentCodePayload(tid, s.id))
+    b.update(tuitionCol(TuitionPaths.SUB_STUDENTS, tid).document(s.id), "parentCode", code)
     b.commit().await()
 }
 
 fun AppVM.deleteStudent(s: Student) = io("students/${s.id}", OperationType.DELETE) {
+    val tid = requireTuitionId()
     val refs = mutableListOf<DocumentReference>()
-    listOf("attendance", "payments", "homework", "homeworkData", "paymentClaims", "claimProofs", "messages", "progress").forEach { c ->
-        db.collection(c).whereEqualTo("studentId", s.id).get().await().documents.forEach { refs += it.reference }
+    TuitionPaths.STUDENT_LINKED_SUBCOLLECTIONS.forEach { c ->
+        tuitionCol(c, tid).whereEqualTo("studentId", s.id).get().await().documents.forEach { refs += it.reference }
     }
-    refs += db.collection("chats").document(s.id)
-    refs += db.collection("presence").document(s.id)
-    if (s.parentCode.isNotBlank()) refs += db.collection("codes").document(s.parentCode)
-    refs += db.collection("students").document(s.id)
+    refs += tuitionCol(TuitionPaths.SUB_CHATS, tid).document(s.id)
+    refs += tuitionCol(TuitionPaths.SUB_PRESENCE, tid).document(s.id)
     refs.chunked(400).forEach { chunk ->
         val b = db.batch()
         chunk.forEach { b.delete(it) }
         b.commit().await()
     }
+    // Delete student + parent code one at a time inside a transaction updating studentCount and lastStudentId.
+    val tRef = tuitionDocRef(tid)
+    val studentRef = tuitionCol(TuitionPaths.SUB_STUDENTS, tid).document(s.id)
+    db.runTransaction { tx ->
+        val tSnap = tx.get(tRef)
+        val currentCount = tSnap.getLong("studentCount") ?: 0L
+        val nextCount = (currentCount - 1L).coerceAtLeast(0L)
+        if (s.parentCode.isNotBlank()) {
+            tx.delete(TuitionPaths.codeDoc(db, s.parentCode))
+        }
+        tx.delete(studentRef)
+        tx.update(tRef, TuitionPaths.studentDeleteTuitionUpdate(nextCount, s.id))
+        null
+    }.await()
 }
 
 // ---------- Attendance ----------
 
 fun AppVM.setAttendance(sid: String, date: String, present: Boolean?) = io("attendance/${sid}_$date") {
     if (holidays.value.any { it.date == date }) return@io
-    val ref = db.collection("attendance").document("${sid}_$date")
+    val ref = tuitionCol(TuitionPaths.SUB_ATTENDANCE).document("${sid}_$date")
     if (present == null) ref.delete().await()
     else ref.set(mapOf("studentId" to sid, "date" to date, "present" to present)).await()
     updateAttendanceInCaches(sid, date, present)
@@ -87,13 +127,16 @@ fun AppVM.setAttendance(sid: String, date: String, present: Boolean?) = io("atte
 
 fun AppVM.markAllPresent(ids: List<String>, date: String) = io("attendance") {
     if (holidays.value.any { it.date == date }) return@io
+    val token = scopeToken
+    val attCol = tuitionCol(TuitionPaths.SUB_ATTENDANCE)
     val existing = if (date < attendanceWindowCutoff) {
-        val remote = db.collection("attendance")
+        val remote = attCol
             .whereEqualTo("date", date)
             .get()
             .await()
             .documents
             .mapNotNull { d -> d.toObject(Attendance::class.java)?.copy(id = d.id) }
+        if (token != scopeToken) return@io
         attendanceDateCache[date] = remote
         rebuildAttendance()
         remote.map { it.studentId }.filter { it.isNotBlank() }.toSet()
@@ -105,11 +148,12 @@ fun AppVM.markAllPresent(ids: List<String>, date: String) = io("attendance") {
     val b = db.batch()
     targetIds.forEach {
         b.set(
-            db.collection("attendance").document("${it}_$date"),
+            attCol.document("${it}_$date"),
             mapOf("studentId" to it, "date" to date, "present" to true)
         )
     }
     b.commit().await()
+    if (token != scopeToken) return@io
     targetIds.forEach { updateAttendanceInCaches(it, date, true) }
 }
 
@@ -117,7 +161,7 @@ fun AppVM.markAllPresent(ids: List<String>, date: String) = io("attendance") {
 
 fun AppVM.addPayment(p: Payment, onDone: ((Boolean) -> Unit)? = null) =
     ioResult("payments", OperationType.CREATE, onDone) {
-        db.collection("payments").add(
+        tuitionCol(TuitionPaths.SUB_PAYMENTS).add(
             mapOf(
                 "studentId" to p.studentId,
                 "date" to p.date,
@@ -131,8 +175,9 @@ fun AppVM.addPayment(p: Payment, onDone: ((Boolean) -> Unit)? = null) =
     }
 
 fun AppVM.deletePayment(p: Payment) = io("payments/${p.id}", OperationType.DELETE) {
-    db.collection("payments").document(p.id).delete().await()
-    removePaymentFromHistory(p.id)
+    val token = scopeToken
+    tuitionCol(TuitionPaths.SUB_PAYMENTS).document(p.id).delete().await()
+    if (token == scopeToken) removePaymentFromHistory(p.id)
 }
 
 // ---------- Announcements ----------
@@ -144,7 +189,7 @@ fun AppVM.addAnnouncement(
     validUntil: String = "",
     onDone: ((Boolean) -> Unit)? = null
 ) = ioResult("announcements", OperationType.CREATE, onDone) {
-    db.collection("announcements").add(
+    tuitionCol(TuitionPaths.SUB_ANNOUNCEMENTS).add(
         mapOf(
             "title" to title,
             "body" to body,
@@ -158,8 +203,9 @@ fun AppVM.addAnnouncement(
 }
 
 fun AppVM.deleteAnnouncement(a: Announcement) = io("announcements/${a.id}", OperationType.DELETE) {
-    db.collection("announcements").document(a.id).delete().await()
-    removeAnnouncementFromOlder(a.id)
+    val token = scopeToken
+    tuitionCol(TuitionPaths.SUB_ANNOUNCEMENTS).document(a.id).delete().await()
+    if (token == scopeToken) removeAnnouncementFromOlder(a.id)
 }
 
 // ---------- Payment setup ----------
@@ -170,7 +216,7 @@ fun AppVM.saveUpi(
     centre: String = "",
     onDone: ((Boolean) -> Unit)? = null
 ) = ioResult("settings/payment", onDone = onDone) {
-    db.collection("settings").document("payment")
+    tuitionCol(TuitionPaths.SUB_SETTINGS).document("payment")
         .set(mapOf("upiId" to id, "payeeName" to name, "centreName" to centre)).await()
     message = str(R.string.common_saved)
     true
@@ -179,20 +225,21 @@ fun AppVM.saveUpi(
 // ---------- Entry / exit (today only, no history) ----------
 
 fun AppVM.markEntry(sid: String) = io("presence/$sid") {
-    db.collection("presence").document(sid)
+    tuitionCol(TuitionPaths.SUB_PRESENCE).document(sid)
         .set(mapOf("date" to today(), "entryAt" to FieldValue.serverTimestamp(), "exitAt" to null)).await()
 }
 
 fun AppVM.markExit(sid: String) = io("presence/$sid") {
     val cur = currentPresence(presence.value.find { it.id == sid }, students.value.find { it.id == sid }?.batchTime ?: "")
-    val ref = db.collection("presence").document(sid)
+    val ref = tuitionCol(TuitionPaths.SUB_PRESENCE).document(sid)
     if (cur != null) ref.set(mapOf("date" to today(), "exitAt" to FieldValue.serverTimestamp()), SetOptions.merge()).await()
     else ref.set(mapOf("date" to today(), "entryAt" to null, "exitAt" to FieldValue.serverTimestamp())).await()
 }
 
 fun AppVM.resetPresence() = io("presence", OperationType.DELETE) {
+    val col = tuitionCol(TuitionPaths.SUB_PRESENCE)
     val b = db.batch()
-    presence.value.forEach { b.delete(db.collection("presence").document(it.id)) }
+    presence.value.forEach { b.delete(col.document(it.id)) }
     b.commit().await()
 }
 
@@ -204,7 +251,7 @@ fun AppVM.updateContact(
     phone: String,
     onDone: ((Boolean) -> Unit)? = null
 ) = ioResult("students/$studentId", OperationType.UPDATE, onDone) {
-    db.collection("students").document(studentId)
+    tuitionCol(TuitionPaths.SUB_STUDENTS).document(studentId)
         .update(mapOf("guardianName" to name.trim(), "phone" to phone.trim())).await()
     message = str(R.string.profile_contact_saved)
     true
@@ -222,41 +269,61 @@ fun AppVM.ensureValidChild() {
 
 fun AppVM.selectChild(sid: String?) {
     val u = user ?: return
+    val key = if (u.tuitionId.isNotBlank()) "child_${u.id}_${u.tuitionId}" else "child_${u.id}"
     closeThread()
     if (sid == null) {
         if (u.children().size < 2) return
-        childPrefs.edit { putString("child_${u.id}", "ALL") }
+        childPrefs.edit { putString(key, "ALL") }
         user = u.copy(studentId = null, allKids = true)
     } else {
         if (sid !in u.children()) return
-        childPrefs.edit { putString("child_${u.id}", sid) }
+        childPrefs.edit { putString(key, sid) }
         user = u.copy(studentId = sid, allKids = false)
     }
 }
 
 fun AppVM.addChild(code: String, cb: (String?) -> Unit) {
     val u = user ?: return
+    val activeTid = currentTuitionIdOrNull() ?: return
     val c = code.uppercase().filter { it.isLetterOrDigit() }
     if (c.length != 8) { cb(str(R.string.err_enter_code_8)); return }
+    val token = scopeToken
     viewModelScope.launch {
         try {
-            val d = db.collection("codes").document(c).get().await()
+            val d = TuitionPaths.codeDoc(db, c).get().await()
+            val codeTid = d.getString("tuitionId")
             val sid = d.getString("studentId")
-            if (!d.exists() || sid == null) { cb(str(R.string.err_code_not_found)); return@launch }
+            val active = d.getBoolean("active") == true
+            if (!d.exists() || !active || codeTid.isNullOrBlank() || sid.isNullOrBlank()) {
+                cb(str(R.string.err_code_not_found))
+                return@launch
+            }
+            if (codeTid != activeTid) {
+                cb(str(R.string.err_code_not_found))
+                return@launch
+            }
             val kids = u.children()
             if (sid in kids) { cb(str(R.string.err_child_already_added)); return@launch }
             if (kids.size >= 10) { cb(str(R.string.err_max_children)); return@launch }
             val nextKids = kids + sid
-            db.collection("users").document(u.id)
-                .update(mapOf("studentIds" to nextKids, "lastCode" to c)).await()
-            childPrefs.edit { putString("child_${u.id}", sid) }
+            TuitionPaths.parentAccessDoc(db, activeTid, u.id)
+                .update(
+                    mapOf(
+                        "studentIds" to nextKids,
+                        "lastCode" to c,
+                        "consentAt" to FieldValue.serverTimestamp(),
+                        "consentVersion" to CONSENT_VERSION_TESTING
+                    )
+                ).await()
+            if (token != scopeToken) { cb(null); return@launch }
+            childPrefs.edit { putString("child_${u.id}_$activeTid", sid) }
             user = u.copy(studentIds = nextKids, studentId = sid, allKids = false)
             attachSingleChildListeners(sid, nextKids)
             cb(null)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, "users/${u.id}")
+            handleFirestoreError(e, OperationType.UPDATE, "tuitions/$activeTid/parentAccess/${u.id}")
             cb(friendlyErr(e, R.string.err_add_child_failed))
         }
     }
@@ -268,7 +335,7 @@ fun AppVM.addHoliday(date: String, title: String, onDone: ((Boolean) -> Unit)? =
     ioResult("holidays/$date", OperationType.WRITE, onDone) {
         val cleanTitle = title.trim()
         if (date.isBlank() || cleanTitle.isBlank()) return@ioResult false
-        db.collection("holidays").document(date)
+        tuitionCol(TuitionPaths.SUB_HOLIDAYS).document(date)
             .set(
                 mapOf(
                     "date" to date,
@@ -280,14 +347,14 @@ fun AppVM.addHoliday(date: String, title: String, onDone: ((Boolean) -> Unit)? =
     }
 
 fun AppVM.deleteHoliday(h: Holiday) = io("holidays/${h.id}", OperationType.DELETE) {
-    db.collection("holidays").document(h.id).delete().await()
+    tuitionCol(TuitionPaths.SUB_HOLIDAYS).document(h.id).delete().await()
 }
 
 // ---------- Progress (test scores & notes) ----------
 
 fun AppVM.addProgress(rec: ProgressRecord, onDone: ((Boolean) -> Unit)? = null) =
     ioResult("progress", OperationType.CREATE, onDone) {
-        db.collection("progress").add(
+        tuitionCol(TuitionPaths.SUB_PROGRESS).add(
             mapOf(
                 "studentId" to rec.studentId,
                 "title" to rec.title.trim(),
@@ -302,5 +369,5 @@ fun AppVM.addProgress(rec: ProgressRecord, onDone: ((Boolean) -> Unit)? = null) 
     }
 
 fun AppVM.deleteProgress(rec: ProgressRecord) = io("progress/${rec.id}", OperationType.DELETE) {
-    db.collection("progress").document(rec.id).delete().await()
+    tuitionCol(TuitionPaths.SUB_PROGRESS).document(rec.id).delete().await()
 }

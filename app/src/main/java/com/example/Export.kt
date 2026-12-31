@@ -37,6 +37,14 @@ object Export {
     private fun outFile(ctx: Context, name: String): File =
         File(ctx.cacheDir, "shared").apply { mkdirs() }.let { File(it, name) }
 
+    /** Deletes all shared/downloaded files (attachments, CSVs, ZIPs, and PDF receipts). */
+    fun clearSharedFiles(ctx: Context) {
+        val shared = File(ctx.cacheDir, "shared")
+        if (shared.exists()) {
+            shared.deleteRecursively()
+        }
+    }
+
     fun csv(ctx: Context, fileName: String, header: List<String>, rows: List<List<String>>) {
         val f = outFile(ctx, fileName)
         val text = buildString {

@@ -15,6 +15,7 @@ object AttachmentCache {
 
     private const val PREFS_NAME = "attachment_cache"
     private const val KEY_OWNER_UID = "owner_uid"
+    private const val KEY_TUITION_ID = "owner_tuition_id"
     private const val SUBDIR = "shared/attachments"
 
     private fun dir(ctx: Context, create: Boolean = true): File =
@@ -81,12 +82,43 @@ object AttachmentCache {
         val previous = prefs.getString(KEY_OWNER_UID, null)
         if (previous != null && previous != uid) {
             deleteAllFiles(ctx)
+            prefs.edit { remove(KEY_TUITION_ID) }
         }
         if (uid.isNullOrBlank()) {
             deleteAllFiles(ctx)
-            prefs.edit { remove(KEY_OWNER_UID) }
+            prefs.edit {
+                remove(KEY_OWNER_UID)
+                remove(KEY_TUITION_ID)
+            }
         } else {
             prefs.edit { putString(KEY_OWNER_UID, uid) }
+        }
+    }
+
+    /** Clears cached files whenever either the signed-in account or active tuition changes. */
+    fun ensureScope(ctx: Context, uid: String?, tuitionId: String?) {
+        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prevUid = prefs.getString(KEY_OWNER_UID, null)
+        val prevTid = prefs.getString(KEY_TUITION_ID, null)
+        val changed = (prevUid != null && prevUid != uid) || (prevTid != null && prevTid != tuitionId)
+        if (changed || uid.isNullOrBlank() || tuitionId.isNullOrBlank()) {
+            deleteAllFiles(ctx)
+        }
+        if (uid.isNullOrBlank()) {
+            prefs.edit {
+                remove(KEY_OWNER_UID)
+                remove(KEY_TUITION_ID)
+            }
+        } else if (tuitionId.isNullOrBlank()) {
+            prefs.edit {
+                putString(KEY_OWNER_UID, uid)
+                remove(KEY_TUITION_ID)
+            }
+        } else {
+            prefs.edit {
+                putString(KEY_OWNER_UID, uid)
+                putString(KEY_TUITION_ID, tuitionId)
+            }
         }
     }
 
@@ -94,6 +126,7 @@ object AttachmentCache {
         deleteAllFiles(ctx)
         ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
             remove(KEY_OWNER_UID)
+            remove(KEY_TUITION_ID)
         }
     }
 

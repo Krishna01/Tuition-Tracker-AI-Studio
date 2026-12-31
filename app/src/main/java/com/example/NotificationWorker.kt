@@ -53,8 +53,8 @@ object NotificationScheduler {
 }
 
 /**
- * Periodic background worker (every 15 min, network required) that checks Firestore
- * for new teacher or parent events using existing indexes and security rules.
+ * Periodic background worker (every 15 min until Step 5, network required) that checks Firestore
+ * across each accessible non-DELETED tuition using tuition-scoped paths and NotificationStore keys.
  */
 @Keep
 class NotificationWorker(
@@ -63,6 +63,8 @@ class NotificationWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
+        AppCheckInit.install(applicationContext)
+
         val uid = Firebase.auth.currentUser?.uid
         if (uid.isNullOrBlank()) {
             NotificationScheduler.cancel(applicationContext)
@@ -77,35 +79,39 @@ class NotificationWorker(
         val nowMs = System.currentTimeMillis()
 
         return try {
-            val profileSnap = db.collection("users").document(uid).get().await()
+            val profileSnap = TuitionPaths.userDoc(db, uid).get().await()
             if (!profileSnap.exists()) return Result.success()
-            val user = (profileSnap.toObject(User::class.java) ?: return Result.success()).copy(id = uid)
+            val profile = (profileSnap.toObject(UserProfile::class.java) ?: return Result.success()).copy(id = uid)
 
-            // On first run before any baseline exists, seed watermark without flooding history.
-            if (!NotificationStore.isInitialized(applicationContext, uid)) {
-                NotificationStore.ensureInitialized(applicationContext, uid, nowMs)
-                return Result.success()
+            val candidateTuitionIds = buildSet {
+                profile.tuitionIds.filter { it.isNotBlank() }.forEach { add(it) }
+                profile.childLinks.map { it.tuitionId }.filter { it.isNotBlank() }.forEach { add(it) }
+            }
+            if (candidateTuitionIds.isEmpty()) return Result.success()
+
+            val allFresh = mutableListOf<AlertItem>()
+            var shouldRetry = false
+
+            for (tid in candidateTuitionIds) {
+                try {
+                    val fresh = checkTuition(db, uid, tid, nowMs, text)
+                    allFresh += fresh
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: FirebaseFirestoreException) {
+                    handleFirestoreError(e, OperationType.LIST, TuitionPaths.tuitionPath(tid))
+                    if (e.code != FirebaseFirestoreException.Code.PERMISSION_DENIED &&
+                        e.code != FirebaseFirestoreException.Code.UNAUTHENTICATED
+                    ) {
+                        shouldRetry = true
+                    }
+                }
             }
 
-            val sinceMs = NotificationStore.querySinceMs(applicationContext, uid)
-            val sinceTs = Timestamp(Date(sinceMs))
-
-            val candidates = when (user.role) {
-                "TEACHER" -> checkTeacherUpdates(db, sinceTs, sinceMs, text)
-                "PARENT" -> checkParentUpdates(db, user.children(), sinceTs, sinceMs, text)
-                else -> emptyList()
+            if (allFresh.isNotEmpty()) {
+                Notifs.show(applicationContext, allFresh.map { it.title to it.body }, resCtx)
             }
-
-            val fresh = NotificationStore.filterNewAndMarkSeen(
-                ctx = applicationContext,
-                uid = uid,
-                items = candidates,
-                advanceToMs = nowMs
-            )
-            if (fresh.isNotEmpty()) {
-                Notifs.show(applicationContext, fresh.map { it.title to it.body }, resCtx)
-            }
-            Result.success()
+            if (shouldRetry) Result.retry() else Result.success()
         } catch (e: CancellationException) {
             throw e
         } catch (e: FirebaseFirestoreException) {
@@ -123,23 +129,74 @@ class NotificationWorker(
         }
     }
 
+    private suspend fun checkTuition(
+        db: FirebaseFirestore,
+        uid: String,
+        tid: String,
+        nowMs: Long,
+        text: AlertText
+    ): List<AlertItem> {
+        val tSnap = TuitionPaths.tuitionDoc(db, tid).get().await()
+        if (!tSnap.exists()) return emptyList()
+        if (tSnap.getString("status") == TUITION_STATUS_DELETED) return emptyList()
+
+        val memberSnap = TuitionPaths.memberDoc(db, tid, uid).get().await()
+        val memberRole = if (memberSnap.exists()) memberSnap.getString("role").orEmpty() else ""
+
+        val scopeKey = NotificationStore.scopeKey(uid, tid)
+        // On first run before any baseline exists for this tuition, seed watermark without flooding history.
+        if (!NotificationStore.isInitialized(applicationContext, scopeKey)) {
+            NotificationStore.ensureInitialized(applicationContext, scopeKey, nowMs)
+            return emptyList()
+        }
+
+        val sinceMs = NotificationStore.querySinceMs(applicationContext, scopeKey)
+        val sinceTs = Timestamp(Date(sinceMs))
+
+        val candidates = when (memberRole) {
+            "OWNER" -> checkTeacherUpdates(db, tid, isOwner = true, sinceTs = sinceTs, sinceMs = sinceMs, text = text)
+            "TEACHER" -> checkTeacherUpdates(db, tid, isOwner = false, sinceTs = sinceTs, sinceMs = sinceMs, text = text)
+            else -> {
+                val parentSnap = TuitionPaths.parentAccessDoc(db, tid, uid).get().await()
+                val pa = if (parentSnap.exists()) parentSnap.toObject(ParentAccess::class.java) else null
+                val childIds = pa?.studentIds.orEmpty()
+                if (childIds.isEmpty()) emptyList()
+                else checkParentUpdates(db, tid, childIds, sinceTs, sinceMs, text)
+            }
+        }
+
+        return NotificationStore.filterNewAndMarkSeen(
+            ctx = applicationContext,
+            uid = scopeKey,
+            items = candidates,
+            advanceToMs = nowMs
+        )
+    }
+
     private suspend fun checkTeacherUpdates(
         db: FirebaseFirestore,
+        tid: String,
+        isOwner: Boolean,
         sinceTs: Timestamp,
         sinceMs: Long,
         text: AlertText
     ): List<AlertItem> {
         val behavior = DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
 
-        val claims = db.collection("paymentClaims")
-            .whereGreaterThan("createdAt", sinceTs)
-            .get()
-            .await()
-            .documents
-            .mapNotNull { d -> d.toObject(PaymentClaim::class.java, behavior)?.copy(id = d.id) }
-            .filter { it.status == "PENDING" }
+        // Only owners have read permission for paymentClaims in firestore.rules.
+        val claims = if (isOwner) {
+            TuitionPaths.tuitionCollection(db, tid, TuitionPaths.SUB_PAYMENT_CLAIMS)
+                .whereGreaterThan("createdAt", sinceTs)
+                .get()
+                .await()
+                .documents
+                .mapNotNull { d -> d.toObject(PaymentClaim::class.java, behavior)?.copy(id = d.id) }
+                .filter { it.status == "PENDING" }
+        } else {
+            emptyList()
+        }
 
-        val homework = db.collection("homework")
+        val homework = TuitionPaths.tuitionCollection(db, tid, TuitionPaths.SUB_HOMEWORK)
             .whereGreaterThan("createdAt", sinceTs)
             .get()
             .await()
@@ -147,7 +204,7 @@ class NotificationWorker(
             .mapNotNull { d -> d.toObject(Homework::class.java, behavior)?.copy(id = d.id) }
             .filter { it.uploadedBy == "Parent" }
 
-        val chats = db.collection("chats")
+        val chats = TuitionPaths.tuitionCollection(db, tid, TuitionPaths.SUB_CHATS)
             .whereGreaterThan("lastAt", sinceTs)
             .get()
             .await()
@@ -164,10 +221,12 @@ class NotificationWorker(
             homework.forEach { if (it.studentId.isNotBlank()) add(it.studentId) }
             chats.forEach { if (it.id.isNotBlank()) add(it.id) }
         }
-        val names = fetchStudents(db, neededIds).mapValues { it.value.name }
+        val names = fetchStudents(db, tid, neededIds).mapValues { it.value.name }
 
         return buildList {
-            addAll(NotificationLogic.evaluateTeacherClaimAlerts(claims, names, text, sinceMs))
+            if (isOwner) {
+                addAll(NotificationLogic.evaluateTeacherClaimAlerts(claims, names, text, sinceMs))
+            }
             addAll(NotificationLogic.evaluateTeacherHomeworkAlerts(homework, names, text, sinceMs))
             addAll(NotificationLogic.evaluateTeacherChatAlerts(chats, names, text, sinceMs))
         }
@@ -175,6 +234,7 @@ class NotificationWorker(
 
     private suspend fun checkParentUpdates(
         db: FirebaseFirestore,
+        tid: String,
         rawChildIds: List<String>,
         sinceTs: Timestamp,
         sinceMs: Long,
@@ -187,7 +247,7 @@ class NotificationWorker(
         val todayIso = today()
 
         // Single-field timestamp query -> zero composite index needed.
-        val announcements = db.collection("announcements")
+        val announcements = TuitionPaths.tuitionCollection(db, tid, TuitionPaths.SUB_ANNOUNCEMENTS)
             .whereGreaterThan("createdAt", sinceTs)
             .get()
             .await()
@@ -210,7 +270,7 @@ class NotificationWorker(
 
         for (sid in childIds) {
             // Exact match to existing composite index: homework (studentId ASC, date DESC)
-            db.collection("homework")
+            TuitionPaths.tuitionCollection(db, tid, TuitionPaths.SUB_HOMEWORK)
                 .whereEqualTo("studentId", sid)
                 .whereGreaterThanOrEqualTo("date", hwCutoffDate)
                 .orderBy("date", Query.Direction.DESCENDING)
@@ -223,7 +283,7 @@ class NotificationWorker(
                 }
 
             // Exact match to existing composite index: payments (studentId ASC, date ASC)
-            db.collection("payments")
+            TuitionPaths.tuitionCollection(db, tid, TuitionPaths.SUB_PAYMENTS)
                 .whereEqualTo("studentId", sid)
                 .whereGreaterThanOrEqualTo("date", backdatedCutoffDate)
                 .orderBy("date", Query.Direction.ASCENDING)
@@ -236,7 +296,7 @@ class NotificationWorker(
                 }
 
             // Exact match to existing composite index: paymentClaims (studentId ASC, date DESC)
-            db.collection("paymentClaims")
+            TuitionPaths.tuitionCollection(db, tid, TuitionPaths.SUB_PAYMENT_CLAIMS)
                 .whereEqualTo("studentId", sid)
                 .whereGreaterThanOrEqualTo("date", backdatedCutoffDate)
                 .orderBy("date", Query.Direction.DESCENDING)
@@ -249,7 +309,7 @@ class NotificationWorker(
                 }
 
             // Direct document reads (zero index needed)
-            val chatSnap = db.collection("chats").document(sid).get().await()
+            val chatSnap = TuitionPaths.tuitionCollection(db, tid, TuitionPaths.SUB_CHATS).document(sid).get().await()
             if (chatSnap.exists()) {
                 chatSnap.toObject(Chat::class.java, behavior)?.copy(id = chatSnap.id)?.let { c ->
                     val lastMs = c.lastAt?.toDate()?.time ?: 0L
@@ -263,7 +323,7 @@ class NotificationWorker(
                 }
             }
 
-            val presSnap = db.collection("presence").document(sid).get().await()
+            val presSnap = TuitionPaths.tuitionCollection(db, tid, TuitionPaths.SUB_PRESENCE).document(sid).get().await()
             if (presSnap.exists()) {
                 presSnap.toObject(Presence::class.java, behavior)?.copy(id = presSnap.id)?.let { p ->
                     val entryMs = p.entryAt?.toDate()?.time ?: 0L
@@ -278,7 +338,7 @@ class NotificationWorker(
 
             // Exact match to composite index: progress (studentId ASC, createdAt ASC)
             // Filters by createdAt (not test date) so backdated scores/notes still notify.
-            db.collection("progress")
+            TuitionPaths.tuitionCollection(db, tid, TuitionPaths.SUB_PROGRESS)
                 .whereEqualTo("studentId", sid)
                 .whereGreaterThan("createdAt", sinceTs)
                 .orderBy("createdAt", Query.Direction.ASCENDING)
@@ -305,7 +365,7 @@ class NotificationWorker(
                 progressRecords.forEach { add(it.studentId) }
             }
         }
-        val studentsById = fetchStudents(db, neededIds)
+        val studentsById = fetchStudents(db, tid, neededIds)
         val names = studentsById.mapValues { it.value.name }
         val linkedStudents = studentsById.values.toList()
 
@@ -320,11 +380,12 @@ class NotificationWorker(
         }
     }
 
-    private suspend fun fetchStudents(db: FirebaseFirestore, ids: Set<String>): Map<String, Student> {
+    private suspend fun fetchStudents(db: FirebaseFirestore, tid: String, ids: Set<String>): Map<String, Student> {
         if (ids.isEmpty()) return emptyMap()
         val out = mutableMapOf<String, Student>()
+        val col = TuitionPaths.tuitionCollection(db, tid, TuitionPaths.SUB_STUDENTS)
         for (id in ids) {
-            val snap = db.collection("students").document(id).get().await()
+            val snap = col.document(id).get().await()
             if (snap.exists()) {
                 snap.toObject(Student::class.java)?.copy(id = snap.id)?.let { out[id] = it }
             }

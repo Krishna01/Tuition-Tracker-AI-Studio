@@ -85,10 +85,10 @@ fun AppVM.addHomework(
     val att = readPrepared(uri) ?: return@ioResult false
     val (data, outMime, outName) = att
     message = str(R.string.common_uploading)
-    val ref = db.collection("homework").document()
+    val ref = tuitionCol(TuitionPaths.SUB_HOMEWORK).document()
     val b = db.batch()
     b.set(
-        db.collection("homeworkData").document(ref.id),
+        tuitionCol(TuitionPaths.SUB_HOMEWORK_DATA).document(ref.id),
         mapOf("studentId" to studentId, "data" to Base64.encodeToString(data, Base64.NO_WRAP))
     )
     b.set(
@@ -115,20 +115,23 @@ fun AppVM.openHomework(h: Homework) = io("homeworkData/${h.id}", OperationType.G
     val cached = withContext(Dispatchers.IO) {
         AttachmentCache.get(ctx, AttachmentCache.KIND_HOMEWORK, h.id, h.fileName)
     }
+    val token = scopeToken
     val f = if (cached != null) {
         cached
     } else {
-        val d = db.collection("homeworkData").document(h.id).get().await()
+        val d = tuitionCol(TuitionPaths.SUB_HOMEWORK_DATA).document(h.id).get().await()
+        if (token != scopeToken) return@io
         val b64 = d.getString("data") ?: run { message = str(R.string.common_file_not_found); return@io }
         withContext(Dispatchers.IO) {
-            AttachmentCache.put(
+            if (token != scopeToken) null
+            else AttachmentCache.put(
                 ctx,
                 AttachmentCache.KIND_HOMEWORK,
                 h.id,
                 h.fileName,
                 Base64.decode(b64, Base64.DEFAULT)
             )
-        }
+        } ?: return@io
     }
     val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", f)
     ctx.startActivity(
@@ -138,14 +141,15 @@ fun AppVM.openHomework(h: Homework) = io("homeworkData/${h.id}", OperationType.G
 }
 
 fun AppVM.deleteHomework(h: Homework) = io("homework/${h.id}", OperationType.DELETE) {
+    val token = scopeToken
     val b = db.batch()
-    b.delete(db.collection("homework").document(h.id))
-    b.delete(db.collection("homeworkData").document(h.id))
+    b.delete(tuitionCol(TuitionPaths.SUB_HOMEWORK).document(h.id))
+    b.delete(tuitionCol(TuitionPaths.SUB_HOMEWORK_DATA).document(h.id))
     b.commit().await()
     withContext(Dispatchers.IO) {
         AttachmentCache.remove(getApplication(), AttachmentCache.KIND_HOMEWORK, h.id, h.fileName)
     }
-    removeHomeworkFromOlder(h.id)
+    if (token == scopeToken) removeHomeworkFromOlder(h.id)
 }
 
 // ---------- Parent payment claims ("I've paid") ----------
@@ -159,11 +163,11 @@ fun AppVM.submitClaim(
 ) = ioResult("paymentClaims", OperationType.CREATE, onDone) {
     val att = if (proof != null) (readPrepared(proof) ?: return@ioResult false) else null
     message = str(R.string.common_sending)
-    val ref = db.collection("paymentClaims").document()
+    val ref = tuitionCol(TuitionPaths.SUB_PAYMENT_CLAIMS).document()
     val b = db.batch()
     if (att != null) {
         b.set(
-            db.collection("claimProofs").document(ref.id),
+            tuitionCol(TuitionPaths.SUB_CLAIM_PROOFS).document(ref.id),
             mapOf("studentId" to sid, "data" to Base64.encodeToString(att.first, Base64.NO_WRAP))
         )
     }
@@ -189,9 +193,11 @@ fun AppVM.confirmClaim(c: PaymentClaim) {
     if (c.id.isBlank() || c.id in busyClaimIds.value) return
     busyClaimIds.value = busyClaimIds.value + c.id
     val defaultNote = str(R.string.claim_default_confirmed_note)
+    val token = scopeToken
+    val tid = currentTuitionIdOrNull() ?: return
     viewModelScope.launch {
         try {
-            val claimRef = db.collection("paymentClaims").document(c.id)
+            val claimRef = tuitionCol(TuitionPaths.SUB_PAYMENT_CLAIMS, tid).document(c.id)
             val confirmed = db.runTransaction { tx ->
                 val snap = tx.get(claimRef)
                 if (!snap.exists() || snap.getString("status") != "PENDING") {
@@ -201,7 +207,7 @@ fun AppVM.confirmClaim(c: PaymentClaim) {
                 val date = snap.getString("date") ?: c.date
                 val amount = (snap.get("amount") as? Number)?.toDouble() ?: c.amount
                 val note = (snap.getString("note") ?: c.note).ifBlank { defaultNote }
-                val payRef = db.collection("payments").document()
+                val payRef = tuitionCol(TuitionPaths.SUB_PAYMENTS, tid).document()
                 tx.set(
                     payRef,
                     mapOf(
@@ -219,7 +225,7 @@ fun AppVM.confirmClaim(c: PaymentClaim) {
                 )
                 true
             }.await()
-            if (confirmed) {
+            if (confirmed && token == scopeToken) {
                 updateClaimStatusInOlder(c.id, "CONFIRMED")
             }
         } catch (e: CancellationException) {
@@ -236,11 +242,13 @@ fun AppVM.confirmClaim(c: PaymentClaim) {
 fun AppVM.rejectClaim(c: PaymentClaim) {
     if (c.id.isBlank() || c.id in busyClaimIds.value) return
     busyClaimIds.value = busyClaimIds.value + c.id
+    val token = scopeToken
+    val tid = currentTuitionIdOrNull() ?: return
     viewModelScope.launch {
         try {
-            db.collection("paymentClaims").document(c.id)
+            tuitionCol(TuitionPaths.SUB_PAYMENT_CLAIMS, tid).document(c.id)
                 .update(mapOf("status" to "REJECTED", "decidedAt" to FieldValue.serverTimestamp())).await()
-            updateClaimStatusInOlder(c.id, "REJECTED")
+            if (token == scopeToken) updateClaimStatusInOlder(c.id, "REJECTED")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -257,20 +265,23 @@ fun AppVM.openClaimProof(c: PaymentClaim) = io("claimProofs/${c.id}", OperationT
     val cached = withContext(Dispatchers.IO) {
         AttachmentCache.get(ctx, AttachmentCache.KIND_PROOF, c.id, c.proofName)
     }
+    val token = scopeToken
     val f = if (cached != null) {
         cached
     } else {
-        val d = db.collection("claimProofs").document(c.id).get().await()
+        val d = tuitionCol(TuitionPaths.SUB_CLAIM_PROOFS).document(c.id).get().await()
+        if (token != scopeToken) return@io
         val b64 = d.getString("data") ?: run { message = str(R.string.common_attachment_not_found); return@io }
         withContext(Dispatchers.IO) {
-            AttachmentCache.put(
+            if (token != scopeToken) null
+            else AttachmentCache.put(
                 ctx,
                 AttachmentCache.KIND_PROOF,
                 c.id,
                 c.proofName,
                 Base64.decode(b64, Base64.DEFAULT)
             )
-        }
+        } ?: return@io
     }
     val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.fileprovider", f)
     ctx.startActivity(

@@ -1,12 +1,14 @@
 package com.example
 
 import android.app.Application
+import android.app.NotificationManager
 import android.content.Context
 import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.edit
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.AndroidViewModel
@@ -16,6 +18,8 @@ import com.example.data.friendlyFirestoreMessage
 import com.example.data.handleFirestoreError
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
+import com.google.firebase.firestore.CollectionReference
+import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -67,6 +71,26 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     val loadedSections = MutableStateFlow<Set<String>>(emptySet())
     val sectionErrors = MutableStateFlow<Map<String, String>>(emptyMap())
     val profileError = MutableStateFlow<String?>(null)
+
+    val activeTuitionId = MutableStateFlow("")
+    val tuitionMemberships = MutableStateFlow<List<TuitionMembership>>(emptyList())
+    internal var lastLoadedUid: String? = null
+    internal var scopeToken: Long = 0L
+
+    internal fun currentTuitionIdOrNull(): String? = activeTuitionId.value.takeIf { it.isNotBlank() }
+
+    internal fun requireTuitionId(): String =
+        activeTuitionId.value.takeIf { it.isNotBlank() }
+            ?: throw IllegalStateException("No active tuition selected")
+
+    internal fun tuitionDocRef(tid: String = requireTuitionId()): DocumentReference =
+        TuitionPaths.tuitionDoc(db, tid)
+
+    internal fun tuitionCol(name: String, tid: String = requireTuitionId()): CollectionReference =
+        TuitionPaths.tuitionCollection(db, tid, name)
+
+    internal fun notifScopeKey(uid: String): String =
+        NotificationStore.scopeKey(uid, activeTuitionId.value)
 
     /** Bumped when the Messages tab/menu item is tapped again, to go back to the inbox */
     var chatReset by mutableIntStateOf(0)
@@ -264,43 +288,77 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    internal fun clearSessionScope(
+        oldUid: String?,
+        oldTuitionId: String?,
+        cancelScheduler: Boolean
+    ) {
+        scopeToken++
+        clearLocalState()
+        val app = getApplication<Application>()
+        AttachmentCache.clear(app)
+        Export.clearSharedFiles(app)
+        if (cancelScheduler) {
+            NotificationScheduler.cancel(app)
+        }
+        if (!oldUid.isNullOrBlank()) {
+            if (!cancelScheduler && !oldTuitionId.isNullOrBlank()) {
+                NotificationStore.clearTuition(app, oldUid, oldTuitionId)
+            } else {
+                NotificationStore.clearAllForAccount(app, oldUid)
+            }
+        }
+        app.getSystemService(NotificationManager::class.java)?.cancelAll()
+    }
+
     internal suspend fun loadProfile() {
         val cu = auth.currentUser ?: return
+        val app = getApplication<Application>()
+        val prevUid = lastLoadedUid
+        val prevTid = currentTuitionIdOrNull()
+        if (prevUid != null && prevUid != cu.uid) {
+            clearSessionScope(oldUid = prevUid, oldTuitionId = prevTid, cancelScheduler = true)
+            tuitionMemberships.value = emptyList()
+            activeTuitionId.value = ""
+        }
         try {
             signedIn = true
             currentEmail = cu.email.orEmpty()
             profileError.value = null
             if (!cu.isEmailVerified) {
-                AttachmentCache.clear(getApplication())
-                clearLocalState()
+                clearSessionScope(oldUid = prevUid ?: cu.uid, oldTuitionId = prevTid, cancelScheduler = true)
+                tuitionMemberships.value = emptyList()
+                activeTuitionId.value = ""
                 user = null
+                lastLoadedUid = cu.uid
                 emailNeedsVerification = true
                 return
             }
-            AttachmentCache.ensureOwner(getApplication(), cu.uid)
             emailNeedsVerification = false
-            val d = db.collection("users").document(cu.uid).get().await()
-            if (d.exists()) {
-                var u = (d.toObject(User::class.java) ?: User()).copy(id = cu.uid)
-                if (u.role == "PARENT") {
-                    val kids = u.children()
-                    val saved = childPrefs.getString("child_${u.id}", null)
-                    u = if (saved == "ALL" && kids.size > 1) {
-                        u.copy(studentId = null, allKids = true)
-                    } else {
-                        u.copy(
-                            studentId = if (saved != null && saved in kids) saved else kids.firstOrNull(),
-                            allKids = false
-                        )
-                    }
-                }
-                user = u
-                NotificationStore.ensureInitialized(getApplication(), cu.uid)
-                NotificationScheduler.schedule(getApplication())
-                attach(u)
-            } else {
+            lastLoadedUid = cu.uid
+            val profileSnap = TuitionPaths.userDoc(db, cu.uid).get().await()
+            if (!profileSnap.exists()) {
+                clearSessionScope(oldUid = prevUid, oldTuitionId = prevTid, cancelScheduler = false)
+                tuitionMemberships.value = emptyList()
+                activeTuitionId.value = ""
                 user = null
+                return
             }
+            val profile = (profileSnap.toObject(UserProfile::class.java) ?: UserProfile()).copy(id = cu.uid)
+            val memberships = fetchAvailableMemberships(cu.uid, profile)
+            tuitionMemberships.value = memberships
+            if (memberships.isEmpty()) {
+                clearSessionScope(oldUid = prevUid, oldTuitionId = prevTid, cancelScheduler = false)
+                activeTuitionId.value = ""
+                user = null
+                return
+            }
+            val savedTid = childPrefs.getString("active_tuition_${cu.uid}", null)
+            val chosen = memberships.firstOrNull { it.tuitionId == savedTid } ?: memberships.first()
+            if (prevTid != null && prevTid != chosen.tuitionId) {
+                clearSessionScope(oldUid = cu.uid, oldTuitionId = prevTid, cancelScheduler = false)
+            }
+            activateMembership(cu.uid, profile.name, chosen)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -310,19 +368,147 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private suspend fun fetchAvailableMemberships(uid: String, profile: UserProfile): List<TuitionMembership> {
+        val candidateIds = buildSet {
+            profile.tuitionIds.filter { it.isNotBlank() }.forEach { add(it) }
+            profile.childLinks.map { it.tuitionId }.filter { it.isNotBlank() }.forEach { add(it) }
+        }
+        val out = mutableListOf<TuitionMembership>()
+        for (tid in candidateIds) {
+            try {
+                val tSnap = TuitionPaths.tuitionDoc(db, tid).get().await()
+                if (!tSnap.exists()) continue
+                val t = tSnap.toObject(Tuition::class.java)?.copy(id = tid) ?: continue
+                if (t.status == TUITION_STATUS_DELETED) continue
+
+                val memberSnap = TuitionPaths.memberDoc(db, tid, uid).get().await()
+                if (memberSnap.exists()) {
+                    val m = memberSnap.toObject(TuitionMember::class.java)
+                    if (m != null && m.role in listOf("OWNER", "TEACHER")) {
+                        out += TuitionMembership(
+                            tuitionId = tid,
+                            name = t.name,
+                            role = m.role,
+                            status = t.status
+                        )
+                        continue
+                    }
+                }
+                val parentSnap = TuitionPaths.parentAccessDoc(db, tid, uid).get().await()
+                if (parentSnap.exists()) {
+                    val pa = parentSnap.toObject(ParentAccess::class.java)
+                    if (pa != null && pa.studentIds.isNotEmpty()) {
+                        out += TuitionMembership(
+                            tuitionId = tid,
+                            name = t.name,
+                            role = "PARENT",
+                            status = t.status,
+                            studentIds = pa.studentIds
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Skip tuitions that became DELETED or inaccessible without blocking other memberships.
+            }
+        }
+        return out
+    }
+
+    private fun activateMembership(uid: String, displayName: String, chosen: TuitionMembership) {
+        val app = getApplication<Application>()
+        val uiRole = if (chosen.role in listOf("OWNER", "TEACHER")) "TEACHER" else "PARENT"
+        activeTuitionId.value = chosen.tuitionId
+        childPrefs.edit { putString("active_tuition_$uid", chosen.tuitionId) }
+        AttachmentCache.ensureScope(app, uid, chosen.tuitionId)
+        val u = if (uiRole == "PARENT") {
+            val kids = chosen.studentIds
+            val savedChild = childPrefs.getString("child_${uid}_${chosen.tuitionId}", null)
+            if (savedChild == "ALL" && kids.size > 1) {
+                User(
+                    id = uid,
+                    role = uiRole,
+                    name = displayName,
+                    studentId = null,
+                    studentIds = kids,
+                    allKids = true,
+                    tuitionId = chosen.tuitionId,
+                    tuitionRole = chosen.role
+                )
+            } else {
+                User(
+                    id = uid,
+                    role = uiRole,
+                    name = displayName,
+                    studentId = if (savedChild != null && savedChild in kids) savedChild else kids.firstOrNull(),
+                    studentIds = kids,
+                    allKids = false,
+                    tuitionId = chosen.tuitionId,
+                    tuitionRole = chosen.role
+                )
+            }
+        } else {
+            User(
+                id = uid,
+                role = uiRole,
+                name = displayName,
+                tuitionId = chosen.tuitionId,
+                tuitionRole = chosen.role
+            )
+        }
+        user = u
+        NotificationStore.ensureInitialized(app, notifScopeKey(uid))
+        NotificationScheduler.schedule(app)
+        attach(u)
+    }
+
+    fun switchTuition(newTuitionId: String, onDone: ((Boolean) -> Unit)? = null) {
+        val cu = auth.currentUser ?: run { onDone?.invoke(false); return }
+        val cleanTid = newTuitionId.trim()
+        if (cleanTid.isBlank()) { onDone?.invoke(false); return }
+        val oldTid = currentTuitionIdOrNull()
+        if (oldTid == cleanTid) { onDone?.invoke(true); return }
+        val target = tuitionMemberships.value.firstOrNull { it.tuitionId == cleanTid }
+            ?: run { onDone?.invoke(false); return }
+        val displayName = user?.name ?: cu.displayName.orEmpty()
+        clearSessionScope(oldUid = cu.uid, oldTuitionId = oldTid, cancelScheduler = false)
+        activateMembership(cu.uid, displayName, target)
+        onDone?.invoke(true)
+    }
+
     fun completeTeacher(name: String, cb: (String?) -> Unit) {
-        val uid = auth.currentUser?.uid ?: run { cb(str(R.string.err_sign_in_first)); return }
-        if (name.isBlank()) { cb(str(R.string.err_enter_name)); return }
+        val cu = auth.currentUser ?: run { cb(str(R.string.err_sign_in_first)); return }
+        val uid = cu.uid
+        val trimmed = name.trim()
+        if (trimmed.isBlank()) { cb(str(R.string.err_enter_name)); return }
         viewModelScope.launch {
             try {
-                db.collection("users").document(uid)
-                    .set(
-                        mapOf(
-                            "role" to "TEACHER",
-                            "name" to name.trim(),
-                            "createdAt" to FieldValue.serverTimestamp()
-                        )
-                    ).await()
+                val tid = db.collection(TuitionPaths.COL_TUITIONS).document().id
+                val b = db.batch()
+                b.set(
+                    TuitionPaths.tuitionDoc(db, tid),
+                    TuitionPaths.newTuitionPayload(name = trimmed, ownerUid = uid)
+                )
+                b.set(
+                    TuitionPaths.memberDoc(db, tid, uid),
+                    TuitionPaths.newOwnerMemberPayload(
+                        email = cu.email.orEmpty(),
+                        displayName = trimmed,
+                        ownerUid = uid
+                    )
+                )
+                b.set(
+                    TuitionPaths.userDoc(db, uid),
+                    mapOf(
+                        "name" to trimmed.take(100),
+                        "email" to cu.email.orEmpty().trim().lowercase().take(254),
+                        "tuitionIds" to listOf(tid),
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                b.commit().await()
+                childPrefs.edit { putString("active_tuition_$uid", tid) }
                 loadProfile()
                 cb(null)
             } catch (e: CancellationException) {
@@ -334,31 +520,57 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun completeParent(name: String, code: String, cb: (String?) -> Unit) {
-        val uid = auth.currentUser?.uid ?: run { cb(str(R.string.err_sign_in_first)); return }
+    fun completeParent(
+        name: String,
+        code: String,
+        cb: (String?) -> Unit,
+        adultConfirmed: Boolean = false,
+        consentAccepted: Boolean = false
+    ) {
+        val cu = auth.currentUser ?: run { cb(str(R.string.err_sign_in_first)); return }
+        val uid = cu.uid
         val c = code.uppercase().filter { it.isLetterOrDigit() }
         if (name.isBlank() || c.length != 8) {
             cb(str(R.string.err_enter_name_and_code))
             return
         }
+        if (!adultConfirmed || !consentAccepted) {
+            cb(str(R.string.err_code_not_found_net))
+            return
+        }
         viewModelScope.launch {
             try {
-                val d = db.collection("codes").document(c).get().await()
+                val d = TuitionPaths.codeDoc(db, c).get().await()
+                val tid = d.getString("tuitionId")
                 val sid = d.getString("studentId")
-                if (!d.exists() || sid == null) {
+                val active = d.getBoolean("active") == true
+                if (!d.exists() || !active || tid.isNullOrBlank() || sid.isNullOrBlank()) {
                     cb(str(R.string.err_code_not_found))
                     return@launch
                 }
-                db.collection("users").document(uid)
-                    .set(
-                        mapOf(
-                            "role" to "PARENT",
-                            "name" to name.trim(),
-                            "studentIds" to listOf(sid),
-                            "parentCode" to c,
-                            "createdAt" to FieldValue.serverTimestamp()
-                        )
-                    ).await()
+                val b = db.batch()
+                b.set(
+                    TuitionPaths.parentAccessDoc(db, tid, uid),
+                    mapOf(
+                        "studentIds" to listOf(sid),
+                        "lastCode" to c,
+                        "adultConfirmed" to true,
+                        "consentAccepted" to true,
+                        "consentAt" to FieldValue.serverTimestamp(),
+                        "consentVersion" to CONSENT_VERSION_TESTING
+                    )
+                )
+                b.set(
+                    TuitionPaths.userDoc(db, uid),
+                    mapOf(
+                        "name" to name.trim().take(100),
+                        "email" to cu.email.orEmpty().trim().lowercase().take(254),
+                        "childLinks" to listOf(mapOf("tuitionId" to tid, "studentId" to sid)),
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                b.commit().await()
+                childPrefs.edit { putString("active_tuition_$uid", tid) }
                 loadProfile()
                 cb(null)
             } catch (e: CancellationException) {
@@ -458,11 +670,12 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     }
 
     fun logout() {
-        val oldUid = auth.currentUser?.uid
-        NotificationScheduler.cancel(getApplication())
-        if (!oldUid.isNullOrBlank()) NotificationStore.clear(getApplication(), oldUid)
-        AttachmentCache.clear(getApplication())
-        clearLocalState()
+        val oldUid = auth.currentUser?.uid ?: lastLoadedUid
+        val oldTid = currentTuitionIdOrNull()
+        clearSessionScope(oldUid = oldUid, oldTuitionId = oldTid, cancelScheduler = true)
+        tuitionMemberships.value = emptyList()
+        activeTuitionId.value = ""
+        lastLoadedUid = null
         profileError.value = null
         val cm = CredentialManager.create(getApplication())
         viewModelScope.launch {
@@ -499,9 +712,11 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         estimateTimestamps: Boolean = false,
         onUpdate: ((List<T>) -> Unit)? = null
     ) {
+        val token = scopeToken
         addReg(
             path,
             q.addSnapshotListener { snap, err ->
+                if (token != scopeToken) return@addSnapshotListener
                 if (err != null) {
                     handleFirestoreError(err, OperationType.LIST, path)
                     markError(path, err)
@@ -523,13 +738,15 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     }
 
     private fun attachHolidaysListener() {
-        listen("holidays", db.collection("holidays"), Holiday::class.java, { o, id -> o.copy(id = id) }, holidays, { l -> l.sortedByDescending { it.date } }, estimateTimestamps = true)
+        listen("holidays", tuitionCol(TuitionPaths.SUB_HOLIDAYS), Holiday::class.java, { o, id -> o.copy(id = id) }, holidays, { l -> l.sortedByDescending { it.date } }, estimateTimestamps = true)
     }
 
     private fun attachSettingsListener() {
+        val token = scopeToken
         addReg(
             "settings",
-            db.collection("settings").document("payment").addSnapshotListener { s, err ->
+            tuitionCol(TuitionPaths.SUB_SETTINGS).document("payment").addSnapshotListener { s, err ->
+                if (token != scopeToken) return@addSnapshotListener
                 if (err != null) {
                     handleFirestoreError(err, OperationType.GET, "settings/payment")
                     markError("settings", err)
@@ -543,10 +760,10 @@ class AppVM(app: Application) : AndroidViewModel(app) {
 
     private fun attachTeacherCoreSection(section: String) {
         when (section) {
-            "students" -> listen("students", db.collection("students"), Student::class.java, { o, id -> o.copy(id = id) }, students, { l -> l.sortedBy { it.name } }, onUpdate = { flushNotifBaselinesIfReady() })
-            "chats" -> listen("chats", db.collection("chats"), Chat::class.java, { o, id -> o.copy(id = id) }, chats, { it }, estimateTimestamps = true, onUpdate = { notifyLiveChats(it) })
-            "presence" -> listen("presence", db.collection("presence"), Presence::class.java, { o, id -> o.copy(id = id) }, presence, { it }, estimateTimestamps = true)
-            "progress" -> listen("progress", db.collection("progress"), ProgressRecord::class.java, { o, id -> o.copy(id = id) }, progress, { l -> l.sortedByDescending { it.date } }, estimateTimestamps = true)
+            "students" -> listen("students", tuitionCol(TuitionPaths.SUB_STUDENTS), Student::class.java, { o, id -> o.copy(id = id) }, students, { l -> l.sortedBy { it.name } }, onUpdate = { flushNotifBaselinesIfReady() })
+            "chats" -> listen("chats", tuitionCol(TuitionPaths.SUB_CHATS), Chat::class.java, { o, id -> o.copy(id = id) }, chats, { it }, estimateTimestamps = true, onUpdate = { notifyLiveChats(it) })
+            "presence" -> listen("presence", tuitionCol(TuitionPaths.SUB_PRESENCE), Presence::class.java, { o, id -> o.copy(id = id) }, presence, { it }, estimateTimestamps = true)
+            "progress" -> listen("progress", tuitionCol(TuitionPaths.SUB_PROGRESS), ProgressRecord::class.java, { o, id -> o.copy(id = id) }, progress, { l -> l.sortedByDescending { it.date } }, estimateTimestamps = true)
             "attendance" -> attachTeacherAttendanceListener()
             "payments" -> attachTeacherPaymentsListener(onlyMissingHistory = true)
             "homework" -> attachTeacherHomeworkListener()

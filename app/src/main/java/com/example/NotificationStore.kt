@@ -111,6 +111,29 @@ object NotificationStore {
         }
     }
 
+    fun scopeKey(uid: String, tuitionId: String): String =
+        if (tuitionId.isBlank()) uid else "${uid}__$tuitionId"
+
+    @Synchronized
+    fun clearTuition(ctx: Context, uid: String, tuitionId: String) {
+        if (uid.isBlank() || tuitionId.isBlank()) return
+        clear(ctx, scopeKey(uid, tuitionId))
+    }
+
+    @Synchronized
+    fun clearAllForAccount(ctx: Context, uid: String) {
+        if (uid.isBlank()) return
+        val p = prefs(ctx)
+        val prefix = "${uid}__"
+        val keysToRemove = p.all.keys.filter { key ->
+            key == initKey(uid) || key == lastMsKey(uid) || key == seenKey(uid) ||
+                key.startsWith("init_$prefix") || key.startsWith("last_ms_$prefix") || key.startsWith("seen_$prefix")
+        }
+        if (keysToRemove.isNotEmpty()) {
+            p.edit { keysToRemove.forEach { remove(it) } }
+        }
+    }
+
     @Synchronized
     fun clear(ctx: Context, uid: String) {
         if (uid.isBlank()) return

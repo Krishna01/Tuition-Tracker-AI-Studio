@@ -19,7 +19,96 @@ data class User(
     val studentIds: List<String> = emptyList(),  // every child linked to this parent account
     val parentCode: String = "",
     val lastCode: String = "",
-    @get:Exclude val allKids: Boolean = false    // parent is viewing all children at once (not stored)
+    @get:Exclude val allKids: Boolean = false,   // parent is viewing all children at once (not stored)
+    @get:Exclude val tuitionId: String = "",     // active tuition workspace ID (not stored in users doc)
+    @get:Exclude val tuitionRole: String = ""    // "OWNER", "TEACHER", or "PARENT" inside active tuition
+)
+
+@Keep
+@IgnoreExtraProperties
+data class ChildLink(
+    val tuitionId: String = "",
+    val studentId: String = ""
+)
+
+@Keep
+@IgnoreExtraProperties
+data class UserProfile(
+    @DocumentId
+    val id: String = "",
+    val name: String = "",
+    val email: String = "",
+    val tuitionIds: List<String> = emptyList(),
+    val childLinks: List<ChildLink> = emptyList(),
+    val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class Tuition(
+    @DocumentId
+    val id: String = "",
+    val name: String = "",
+    val ownerUid: String = "",
+    val status: String = TUITION_STATUS_ACTIVE, // ACTIVE, DELETING, DELETED
+    val studentCount: Long = 0L,
+    val maxStudents: Long = MAX_STUDENTS_PER_TUITION,
+    val staffCount: Long = 1L,
+    val maxStaff: Long = MAX_STAFF_PER_TUITION,
+    val lastStudentOp: String = "",
+    val lastStudentId: String = "",
+    val lastStaffOp: String = "",
+    val lastStaffUid: String = "",
+    val createdAt: Timestamp? = null,
+    val deletedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class TuitionMember(
+    @DocumentId
+    val id: String = "",
+    val role: String = "", // "OWNER" or "TEACHER"
+    val email: String = "",
+    val displayName: String = "",
+    val addedBy: String = "",
+    val addedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class TuitionInvite(
+    @DocumentId
+    val id: String = "",
+    val email: String = "",
+    val role: String = "TEACHER",
+    val status: String = "PENDING", // PENDING, ACCEPTED, REVOKED
+    val invitedBy: String = "",
+    val acceptedBy: String = "",
+    val createdAt: Timestamp? = null,
+    val acceptedAt: Timestamp? = null,
+    val revokedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class ParentAccess(
+    @DocumentId
+    val id: String = "",
+    val studentIds: List<String> = emptyList(),
+    val lastCode: String = "",
+    val adultConfirmed: Boolean = false,
+    val consentAccepted: Boolean = false,
+    val consentAt: Timestamp? = null,
+    val consentVersion: String = ""
+)
+
+data class TuitionMembership(
+    val tuitionId: String,
+    val name: String,
+    val role: String, // "OWNER", "TEACHER", or "PARENT"
+    val status: String,
+    val studentIds: List<String> = emptyList()
 )
 
 /** All children of a parent account. */

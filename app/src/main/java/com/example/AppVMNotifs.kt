@@ -8,6 +8,7 @@ import android.app.Application
  */
 internal fun AppVM.processLiveAlerts(section: String, items: List<AlertItem>) {
     val uid = auth.currentUser?.uid ?: return
+    val scopeKey = notifScopeKey(uid)
     if (section != "students" && "students" !in loadedSections.value && user?.let { it.role == "TEACHER" || it.children().isNotEmpty() } == true) {
         return
     }
@@ -15,11 +16,11 @@ internal fun AppVM.processLiveAlerts(section: String, items: List<AlertItem>) {
     val nowMs = System.currentTimeMillis()
     if (section !in notifBaselineSections) {
         notifBaselineSections += section
-        NotificationStore.ensureInitialized(app, uid, nowMs)
-        NotificationStore.recordSeen(app, uid, items.map { it.key })
+        NotificationStore.ensureInitialized(app, scopeKey, nowMs)
+        NotificationStore.recordSeen(app, scopeKey, items.map { it.key })
         return
     }
-    val fresh = NotificationStore.filterNewAndMarkSeen(app, uid, items, advanceToMs = nowMs)
+    val fresh = NotificationStore.filterNewAndMarkSeen(app, scopeKey, items, advanceToMs = nowMs)
     if (fresh.isNotEmpty()) {
         Notifs.show(app, fresh.map { it.title to it.body }, localizedContext())
     }
@@ -47,7 +48,7 @@ internal fun AppVM.recordActiveThreadChatSeen(chats: List<Chat>, threadId: Strin
     val lastMs = chat.lastAt?.toDate()?.time ?: return
     NotificationStore.recordSeen(
         getApplication(),
-        uid,
+        notifScopeKey(uid),
         listOf(NotificationLogic.chatKey(chat.id, lastMs))
     )
 }

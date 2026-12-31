@@ -33,12 +33,14 @@ fun AppVM.openThread(studentId: String) {
     threadLoading.value = true
     threadError.value = null
 
+    val token = scopeToken
     val behavior = DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-    threadReg = db.collection("messages")
+    threadReg = tuitionCol(TuitionPaths.SUB_MESSAGES)
         .whereEqualTo("studentId", studentId)
         .orderBy("createdAt", Query.Direction.DESCENDING)
         .limit(MESSAGE_PAGE_SIZE)
         .addSnapshotListener { snap, err ->
+            if (token != scopeToken) return@addSnapshotListener
             if (err != null) {
                 handleFirestoreError(err, OperationType.LIST, "messages")
                 threadError.value = friendlyErr(err, R.string.err_load_messages)
@@ -65,17 +67,18 @@ fun AppVM.loadOlderMessages() {
     val cursor = oldestMessageDoc ?: return
     if (loadingMoreMessages.value || !hasMoreMessages.value) return
     loadingMoreMessages.value = true
+    val token = scopeToken
     val behavior = DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
     viewModelScope.launch {
         try {
-            val snap = db.collection("messages")
+            val snap = tuitionCol(TuitionPaths.SUB_MESSAGES)
                 .whereEqualTo("studentId", sid)
                 .orderBy("createdAt", Query.Direction.DESCENDING)
                 .startAfter(cursor)
                 .limit(MESSAGE_PAGE_SIZE)
                 .get()
                 .await()
-            if (activeThreadId != sid) return@launch
+            if (token != scopeToken || activeThreadId != sid) return@launch
             val page = snap.documents.mapNotNull { d ->
                 d.toObject(ChatMessage::class.java, behavior)?.copy(id = d.id)
             }
@@ -114,7 +117,7 @@ fun AppVM.sendMessage(studentId: String, text: String) = io("messages", Operatio
     if (t.isEmpty()) return@io
     val b = db.batch()
     b.set(
-        db.collection("messages").document(),
+        tuitionCol(TuitionPaths.SUB_MESSAGES).document(),
         mapOf(
             "studentId" to studentId,
             "text" to t,
@@ -124,7 +127,7 @@ fun AppVM.sendMessage(studentId: String, text: String) = io("messages", Operatio
         )
     )
     b.set(
-        db.collection("chats").document(studentId),
+        tuitionCol(TuitionPaths.SUB_CHATS).document(studentId),
         mapOf(
             "lastText" to t.take(80),
             "lastAt" to FieldValue.serverTimestamp(),
@@ -138,6 +141,6 @@ fun AppVM.sendMessage(studentId: String, text: String) = io("messages", Operatio
 
 fun AppVM.markRead(studentId: String) = io("chats/$studentId", OperationType.UPDATE) {
     val field = if (user?.role == "TEACHER") "teacherReadAt" else "parentReadAt"
-    db.collection("chats").document(studentId)
+    tuitionCol(TuitionPaths.SUB_CHATS).document(studentId)
         .set(mapOf(field to FieldValue.serverTimestamp()), SetOptions.merge()).await()
 }

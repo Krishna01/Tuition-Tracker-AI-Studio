@@ -23,7 +23,6 @@ import java.util.Locale
 
 private const val EXPORT_IMPORT_PAGE_SIZE = 200L
 private const val MAX_IMPORT_BYTES = 10 * 1024 * 1024 // 10 MB safety cap
-private const val STUDENT_BATCH_SIZE = 200 // 2 writes per student (student + code) = 400 <= 500
 private const val PAYMENT_BATCH_SIZE = 400 // 1 write per payment = 400 <= 500
 private const val ATTENDANCE_BATCH_SIZE = 400 // 1 write per attendance record = 400 <= 500
 
@@ -137,7 +136,7 @@ private suspend fun AppVM.fetchExportStudents(
     onCount: (Int) -> Unit
 ): List<Student> = if (studentId != null) {
     currentCoroutineContext().ensureActive()
-    val snap = db.collection("students").document(studentId).get().await()
+    val snap = tuitionCol(TuitionPaths.SUB_STUDENTS).document(studentId).get().await()
     currentCoroutineContext().ensureActive()
     val one = snap.toObject(Student::class.java)?.copy(id = snap.id)
     val list = if (one != null) listOf(one) else emptyList()
@@ -145,7 +144,7 @@ private suspend fun AppVM.fetchExportStudents(
     list
 } else {
     fetchPaged(
-        baseQuery = db.collection("students").orderBy(FieldPath.documentId()),
+        baseQuery = tuitionCol(TuitionPaths.SUB_STUDENTS).orderBy(FieldPath.documentId()),
         cls = Student::class.java,
         withId = { o, id -> o.copy(id = id) },
         onPageLoaded = onCount
@@ -156,7 +155,7 @@ private suspend fun AppVM.fetchExportPayments(
     filter: ExportFilter,
     onCount: (Int) -> Unit
 ): List<Payment> {
-    var q: Query = db.collection("payments")
+    var q: Query = tuitionCol(TuitionPaths.SUB_PAYMENTS)
     val hasDate = filter.fromDate.isNotBlank() || filter.toDate.isNotBlank()
     if (filter.studentId != null) {
         q = q.whereEqualTo("studentId", filter.studentId)
@@ -177,7 +176,7 @@ private suspend fun AppVM.fetchExportAttendance(
     filter: ExportFilter,
     onCount: (Int) -> Unit
 ): List<Attendance> {
-    var q: Query = db.collection("attendance")
+    var q: Query = tuitionCol(TuitionPaths.SUB_ATTENDANCE)
     val hasDate = filter.fromDate.isNotBlank() || filter.toDate.isNotBlank()
     if (filter.studentId != null) {
         q = q.whereEqualTo("studentId", filter.studentId)
@@ -201,13 +200,13 @@ private suspend fun AppVM.fetchExportProgress(
     val hasDate = filter.fromDate.isNotBlank() || filter.toDate.isNotBlank()
     val raw = if (filter.studentId != null) {
         // Matches existing composite index: progress (studentId ASC, createdAt ASC).
-        val q = db.collection("progress")
+        val q = tuitionCol(TuitionPaths.SUB_PROGRESS)
             .whereEqualTo("studentId", filter.studentId)
             .orderBy("createdAt", Query.Direction.ASCENDING)
         fetchPaged(q, ProgressRecord::class.java, { o, id -> o.copy(id = id) }, estimateTimestamps = true, onPageLoaded = onCount)
             .filter { filter.matchesDate(it.date) }
     } else {
-        var q: Query = db.collection("progress")
+        var q: Query = tuitionCol(TuitionPaths.SUB_PROGRESS)
         if (hasDate) {
             if (filter.fromDate.isNotBlank()) q = q.whereGreaterThanOrEqualTo("date", filter.fromDate)
             if (filter.toDate.isNotBlank()) q = q.whereLessThanOrEqualTo("date", filter.toDate)
@@ -227,7 +226,7 @@ private suspend fun AppVM.fetchExportMessages(
     // Read-only paged query on `messages`; never touches `chats` or marks messages read.
     return if (filter.studentId != null) {
         // Matches existing composite index: messages (studentId ASC, createdAt DESC).
-        val q = db.collection("messages")
+        val q = tuitionCol(TuitionPaths.SUB_MESSAGES)
             .whereEqualTo("studentId", filter.studentId)
             .orderBy("createdAt", Query.Direction.DESCENDING)
         fetchPaged(q, ChatMessage::class.java, { o, id -> o.copy(id = id) }, estimateTimestamps = true, onPageLoaded = onCount)
@@ -237,7 +236,7 @@ private suspend fun AppVM.fetchExportMessages(
                 else filter.matchesDate(iso)
             }
     } else {
-        var q: Query = db.collection("messages")
+        var q: Query = tuitionCol(TuitionPaths.SUB_MESSAGES)
         if (filter.fromDate.isNotBlank()) {
             startOfDayTimestamp(filter.fromDate)?.let { q = q.whereGreaterThanOrEqualTo("createdAt", it) }
         }
@@ -340,7 +339,7 @@ fun AppVM.startExport(selected: Set<ExportDataset>, filter: ExportFilter) {
 
                     ExportDataset.HOLIDAYS -> {
                         val list = fetchPaged(
-                            baseQuery = db.collection("holidays").orderBy(FieldPath.documentId()),
+                            baseQuery = tuitionCol(TuitionPaths.SUB_HOLIDAYS).orderBy(FieldPath.documentId()),
                             cls = Holiday::class.java,
                             withId = { o, id -> o.copy(id = id) },
                             onPageLoaded = { count ->
@@ -552,11 +551,15 @@ private fun AppVM.commitStudentImport() {
     val preview = st.studentPreview.value ?: return
     val items = preview.toImport
     if (items.isEmpty()) return
+    val tid = currentTuitionIdOrNull() ?: return
+    val token = scopeToken
 
     st.importing.value = true
     st.importError.value = null
     val skipped = preview.duplicateCount
     val invalid = preview.invalidCount
+    val tRef = tuitionDocRef(tid)
+    val studentsCol = tuitionCol(TuitionPaths.SUB_STUDENTS, tid)
 
     viewModelScope.launch {
         var added = 0
@@ -564,46 +567,60 @@ private fun AppVM.commitStudentImport() {
         var lastError: String? = null
         val usedCodes = mutableSetOf<String>()
         try {
-            items.chunked(STUDENT_BATCH_SIZE).forEach { chunk ->
+            // Firestore rules enforce adding students one at a time, each updating studentCount (+1)
+            // and naming that student in lastStudentId.
+            for (s in items) {
+                currentCoroutineContext().ensureActive()
+                if (token != scopeToken) return@launch
                 try {
-                    val batch = db.batch()
-                    chunk.forEach { s ->
-                        val ref = db.collection("students").document()
-                        var code = genCode()
-                        while (!usedCodes.add(code)) {
-                            code = genCode()
-                        }
-                        val data = mutableMapOf<String, Any?>(
-                            "name" to s.name,
-                            "dob" to s.dob,
-                            "joinDate" to s.joinDate,
-                            "endDate" to s.endDate,
-                            "monthlyFee" to s.monthlyFee,
-                            "guardianName" to s.guardianName,
-                            "phone" to s.phone,
-                            "grade" to s.grade,
-                            "subjects" to s.subjects,
-                            "notes" to s.notes,
-                            "parentCode" to code,
-                            "batchTime" to ""
-                        )
-                        val cleanHistory = normalizeFeeHistory(s.feeHistory)
-                        if (cleanHistory.isNotEmpty()) {
-                            data["feeHistory"] = cleanHistory.map { mapOf("from" to it.from, "fee" to it.fee) }
-                        }
-                        batch.set(ref, data)
-                        batch.set(db.collection("codes").document(code), mapOf("studentId" to ref.id))
+                    var code = genCode()
+                    while (!usedCodes.add(code)) {
+                        code = genCode()
                     }
-                    batch.commit().await()
-                    added += chunk.size
+                    val ref = studentsCol.document()
+                    val data = mutableMapOf<String, Any?>(
+                        "name" to s.name,
+                        "dob" to s.dob,
+                        "joinDate" to s.joinDate,
+                        "endDate" to s.endDate,
+                        "monthlyFee" to s.monthlyFee,
+                        "guardianName" to s.guardianName,
+                        "phone" to s.phone,
+                        "grade" to s.grade,
+                        "subjects" to s.subjects,
+                        "notes" to s.notes,
+                        "parentCode" to code,
+                        "batchTime" to ""
+                    )
+                    val cleanHistory = normalizeFeeHistory(s.feeHistory)
+                    if (cleanHistory.isNotEmpty()) {
+                        data["feeHistory"] = cleanHistory.map { mapOf("from" to it.from, "fee" to it.fee) }
+                    }
+                    db.runTransaction { tx ->
+                        val tSnap = tx.get(tRef)
+                        val currentCount = tSnap.getLong("studentCount") ?: 0L
+                        val maxStudents = tSnap.getLong("maxStudents") ?: MAX_STUDENTS_PER_TUITION
+                        if (tSnap.getString("status") != TUITION_STATUS_ACTIVE) {
+                            throw IllegalStateException("Tuition is not active")
+                        }
+                        if (currentCount >= maxStudents) {
+                            throw IllegalStateException("Student limit reached ($maxStudents)")
+                        }
+                        tx.set(ref, data)
+                        tx.set(TuitionPaths.codeDoc(db, code), TuitionPaths.parentCodePayload(tid, ref.id))
+                        tx.update(tRef, TuitionPaths.studentCreateTuitionUpdate(currentCount + 1L, ref.id))
+                        null
+                    }.await()
+                    added++
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     handleFirestoreError(e, OperationType.WRITE, "students_import")
-                    failed += chunk.size
+                    failed++
                     lastError = friendlyErr(e, R.string.expimp_err_import_batch_failed)
                 }
             }
+            if (token != scopeToken) return@launch
             st.clearPreview()
             st.importSummary.value = ImportSummary(
                 kind = ImportKind.STUDENTS,
@@ -615,7 +632,7 @@ private fun AppVM.commitStudentImport() {
             )
             message = str(R.string.expimp_import_done, added, skipped)
         } finally {
-            st.importing.value = false
+            if (token == scopeToken) st.importing.value = false
         }
     }
 }
@@ -625,11 +642,14 @@ private fun AppVM.commitPaymentImport() {
     val preview = st.paymentPreview.value ?: return
     val items = preview.toImport
     if (items.isEmpty()) return
+    val tid = currentTuitionIdOrNull() ?: return
+    val token = scopeToken
 
     st.importing.value = true
     st.importError.value = null
     val skipped = preview.duplicateCount - preview.includedDuplicateCount
     val invalid = preview.invalidCount
+    val paymentsCol = tuitionCol(TuitionPaths.SUB_PAYMENTS, tid)
 
     viewModelScope.launch {
         var added = 0
@@ -637,10 +657,11 @@ private fun AppVM.commitPaymentImport() {
         var lastError: String? = null
         try {
             items.chunked(PAYMENT_BATCH_SIZE).forEach { chunk ->
+                if (token != scopeToken) return@launch
                 try {
                     val batch = db.batch()
                     chunk.forEach { p ->
-                        val ref = db.collection("payments").document()
+                        val ref = paymentsCol.document()
                         // Omit createdAt intentionally so imported historical payments never trigger parent alerts.
                         val data = mapOf<String, Any?>(
                             "studentId" to p.studentId,
@@ -661,6 +682,7 @@ private fun AppVM.commitPaymentImport() {
                     lastError = friendlyErr(e, R.string.expimp_err_import_batch_failed)
                 }
             }
+            if (token != scopeToken) return@launch
             st.clearPreview()
             st.importSummary.value = ImportSummary(
                 kind = ImportKind.PAYMENTS,
@@ -672,7 +694,7 @@ private fun AppVM.commitPaymentImport() {
             )
             message = str(R.string.expimp_import_done, added, skipped)
         } finally {
-            st.importing.value = false
+            if (token == scopeToken) st.importing.value = false
         }
     }
 }
@@ -682,11 +704,14 @@ private fun AppVM.commitAttendanceImport() {
     val preview = st.attendancePreview.value ?: return
     val items = preview.toImport
     if (items.isEmpty()) return
+    val tid = currentTuitionIdOrNull() ?: return
+    val token = scopeToken
 
     st.importing.value = true
     st.importError.value = null
     val skipped = preview.duplicateCount
     val invalid = preview.invalidCount
+    val attCol = tuitionCol(TuitionPaths.SUB_ATTENDANCE, tid)
 
     viewModelScope.launch {
         var added = 0
@@ -694,10 +719,11 @@ private fun AppVM.commitAttendanceImport() {
         var lastError: String? = null
         try {
             items.chunked(ATTENDANCE_BATCH_SIZE).forEach { chunk ->
+                if (token != scopeToken) return@launch
                 try {
                     val batch = db.batch()
                     chunk.forEach { a ->
-                        val ref = db.collection("attendance").document("${a.studentId}_${a.date}")
+                        val ref = attCol.document("${a.studentId}_${a.date}")
                         val data = mapOf(
                             "studentId" to a.studentId,
                             "date" to a.date,
@@ -715,6 +741,7 @@ private fun AppVM.commitAttendanceImport() {
                     lastError = friendlyErr(e, R.string.expimp_err_import_batch_failed)
                 }
             }
+            if (token != scopeToken) return@launch
             if (added > 0) {
                 attendanceMonthCache.clear()
                 attendanceSummaryMonthCache.clear()
