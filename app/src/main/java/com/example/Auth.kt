@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -411,6 +412,10 @@ fun VerifyEmailScreen(vm: AppVM) {
 fun SetupScreen(vm: AppVM) {
     var role by remember { mutableStateOf("TEACHER") }
     var name by remember { mutableStateOf(vm.defaultDisplayName()) }
+    var tuitionName by remember { mutableStateOf("") }
+    var responsibilityAccepted by remember { mutableStateOf(false) }
+    var inviteTuitionId by remember { mutableStateOf("") }
+    var foundInvite by remember { mutableStateOf<InviteLookupResult.Found?>(null) }
     var code by remember { mutableStateOf("") }
     var msg by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -438,54 +443,171 @@ fun SetupScreen(vm: AppVM) {
         AppLogo(64.dp)
         Text(stringResource(R.string.setup_almost_done), style = MaterialTheme.typography.headlineMedium)
         Text(stringResource(R.string.setup_who_are_you), style = MaterialTheme.typography.titleMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm, Alignment.CenterHorizontally)
+        ) {
             FilterChip(
                 selected = role == "TEACHER",
-                onClick = { role = "TEACHER"; code = ""; msg = null },
+                onClick = { role = "TEACHER"; code = ""; foundInvite = null; msg = null },
                 label = { Text(stringResource(R.string.role_teacher)) },
                 modifier = Modifier.defaultMinSize(minHeight = AppSpacing.touchTarget).testTag("role_teacher_chip")
             )
             FilterChip(
+                selected = role == "INVITE",
+                onClick = { role = "INVITE"; code = ""; msg = null },
+                label = { Text(stringResource(R.string.role_join_invite)) },
+                modifier = Modifier.defaultMinSize(minHeight = AppSpacing.touchTarget).testTag("role_invite_chip")
+            )
+            FilterChip(
                 selected = role == "PARENT",
-                onClick = { role = "PARENT"; code = ""; msg = null },
+                onClick = { role = "PARENT"; code = ""; foundInvite = null; msg = null },
                 label = { Text(stringResource(R.string.role_parent)) },
                 modifier = Modifier.defaultMinSize(minHeight = AppSpacing.touchTarget).testTag("role_parent_chip")
             )
         }
         AppTextField(
             value = name,
-            onValueChange = { name = it },
+            onValueChange = { name = it; msg = null },
             label = stringResource(R.string.setup_your_name),
             singleLine = true,
             enabled = !busy,
-            keyboardOptions = KeyboardOptions(imeAction = if (role == "PARENT") ImeAction.Next else ImeAction.Done),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
             testTag = "setup_name_input",
             modifier = fw
         )
-        if (role == "PARENT") {
-            AppTextField(
-                value = code,
-                onValueChange = { code = it },
-                label = stringResource(R.string.setup_parent_code),
-                singleLine = true,
-                enabled = !busy,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                testTag = "setup_parent_code_input",
-                modifier = fw
-            )
-            Text(
-                stringResource(R.string.setup_parent_hint),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
-        } else {
-            Text(
-                stringResource(R.string.setup_teacher_hint),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
+        when (role) {
+            "PARENT" -> {
+                AppTextField(
+                    value = code,
+                    onValueChange = { code = it; msg = null },
+                    label = stringResource(R.string.setup_parent_code),
+                    singleLine = true,
+                    enabled = !busy,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    testTag = "setup_parent_code_input",
+                    modifier = fw
+                )
+                Text(
+                    stringResource(R.string.setup_parent_hint),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+            }
+            "INVITE" -> {
+                AppTextField(
+                    value = inviteTuitionId,
+                    onValueChange = { inviteTuitionId = it; foundInvite = null; msg = null },
+                    label = stringResource(R.string.invite_tuition_id_label),
+                    singleLine = true,
+                    enabled = !busy,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    testTag = "setup_invite_tuition_id_input",
+                    modifier = fw
+                )
+                Text(
+                    stringResource(R.string.invite_join_hint, vm.currentEmail),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+                AppSecondaryButton(
+                    text = stringResource(R.string.invite_check_button),
+                    loading = busy && foundInvite == null,
+                    enabled = !busy && inviteTuitionId.isNotBlank(),
+                    testTag = "setup_check_invite_button",
+                    modifier = fw,
+                    onClick = {
+                        msg = null
+                        foundInvite = null
+                        busy = true
+                        vm.lookupInvite(inviteTuitionId) { res ->
+                            busy = false
+                            when (res) {
+                                is InviteLookupResult.Found -> foundInvite = res
+                                InviteLookupResult.AlreadyDeclined -> msg = ctx.getString(R.string.invite_err_declined)
+                                InviteLookupResult.NotFound -> msg = ctx.getString(R.string.invite_err_not_found)
+                                is InviteLookupResult.AlreadyHandled -> msg = ctx.getString(R.string.invite_err_already_handled, res.status)
+                                is InviteLookupResult.Error -> msg = res.message
+                            }
+                        }
+                    }
+                )
+                foundInvite?.let { item ->
+                    com.example.ui.AppOutlinedCard(contentPadding = PaddingValues(AppSpacing.md)) {
+                        Text(stringResource(R.string.invite_found_title), style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            stringResource(R.string.invite_found_body, item.tuitionId),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Row(fw, horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)) {
+                            AppPrimaryButton(
+                                text = stringResource(R.string.invite_accept_button),
+                                loading = busy,
+                                enabled = !busy,
+                                testTag = "setup_accept_invite_button",
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    msg = null
+                                    busy = true
+                                    vm.acceptInvite(item.tuitionId, item.invite, name) { err ->
+                                        busy = false
+                                        msg = err
+                                    }
+                                }
+                            )
+                            AppSecondaryButton(
+                                text = stringResource(R.string.invite_decline_button),
+                                enabled = !busy,
+                                testTag = "setup_decline_invite_button",
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    vm.declineInvite(item.tuitionId)
+                                    foundInvite = null
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+            else -> {
+                AppTextField(
+                    value = tuitionName,
+                    onValueChange = { if (it.length <= 100) { tuitionName = it; msg = null } },
+                    label = stringResource(R.string.tuition_name_label),
+                    singleLine = true,
+                    enabled = !busy,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    testTag = "setup_tuition_name_input",
+                    modifier = fw
+                )
+                Row(
+                    modifier = fw
+                        .defaultMinSize(minHeight = AppSpacing.touchTarget)
+                        .clickable(enabled = !busy) { responsibilityAccepted = !responsibilityAccepted; msg = null },
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Checkbox(
+                        checked = responsibilityAccepted,
+                        onCheckedChange = { if (!busy) { responsibilityAccepted = it; msg = null } },
+                        modifier = Modifier.testTag("setup_tutor_responsibility_checkbox")
+                    )
+                    Spacer(Modifier.width(AppSpacing.xs))
+                    Text(
+                        stringResource(R.string.tuition_responsibility_checkbox),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = AppSpacing.sm)
+                    )
+                }
+                Text(
+                    stringResource(R.string.setup_teacher_hint),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+            }
         }
         msg?.let {
             Text(
@@ -495,18 +617,30 @@ fun SetupScreen(vm: AppVM) {
                 textAlign = TextAlign.Center
             )
         }
-        AppPrimaryButton(
-            text = stringResource(if (busy) R.string.setup_please_wait else R.string.setup_continue),
-            onClick = {
-                msg = null
-                busy = true
-                val cb: (String?) -> Unit = { err -> busy = false; msg = err }
-                if (role == "TEACHER") vm.completeTeacher(name, cb) else vm.completeParent(name, code, cb)
-            },
-            loading = busy,
-            testTag = "setup_continue_button",
-            modifier = fw
-        )
+        if (role != "INVITE") {
+            AppPrimaryButton(
+                text = stringResource(if (busy) R.string.setup_please_wait else R.string.setup_continue),
+                onClick = {
+                    msg = null
+                    busy = true
+                    val cb: (String?) -> Unit = { err -> busy = false; msg = err }
+                    if (role == "TEACHER") {
+                        vm.completeTeacher(
+                            name = name,
+                            cb = cb,
+                            tuitionName = tuitionName,
+                            responsibilityAccepted = responsibilityAccepted
+                        )
+                    } else {
+                        vm.completeParent(name, code, cb)
+                    }
+                },
+                enabled = !busy && (role != "TEACHER" || (responsibilityAccepted && tuitionName.isNotBlank())),
+                loading = busy,
+                testTag = "setup_continue_button",
+                modifier = fw
+            )
+        }
         AppTextButton(
             text = stringResource(R.string.setup_different_account),
             onClick = { vm.logout() }

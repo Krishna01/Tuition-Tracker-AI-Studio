@@ -117,6 +117,15 @@ fun User.children(): List<String> = studentIds.ifEmpty { listOfNotNull(studentId
 /** The children whose data is currently shown (one child, or all of them). */
 fun User.kidIds(): List<String> = if (allKids) children() else listOfNotNull(studentId)
 
+/** True when the user is the OWNER of the active tuition. */
+fun User.isOwner(): Boolean = role == "TEACHER" && tuitionRole == "OWNER"
+
+/** True when the user is a supporting TEACHER (not owner) in the active tuition. */
+fun User.isSupportingTeacher(): Boolean = role == "TEACHER" && tuitionRole == "TEACHER"
+
+/** True when the user is either OWNER or supporting TEACHER in the active tuition. */
+fun User.isStaff(): Boolean = role == "TEACHER" && tuitionRole in listOf("OWNER", "TEACHER")
+
 @Keep
 @IgnoreExtraProperties
 data class FeeChange(

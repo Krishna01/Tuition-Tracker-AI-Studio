@@ -74,6 +74,11 @@ class AppVM(app: Application) : AndroidViewModel(app) {
 
     val activeTuitionId = MutableStateFlow("")
     val tuitionMemberships = MutableStateFlow<List<TuitionMembership>>(emptyList())
+    val activeTuitionMeta = MutableStateFlow<Tuition?>(null)
+    val teamMembers = MutableStateFlow<List<TuitionMember>>(emptyList())
+    val teamInvites = MutableStateFlow<List<TuitionInvite>>(emptyList())
+    val teamLoading = MutableStateFlow(false)
+    val teamError = MutableStateFlow<String?>(null)
     internal var lastLoadedUid: String? = null
     internal var scopeToken: Long = 0L
 
@@ -477,18 +482,29 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         onDone?.invoke(true)
     }
 
-    fun completeTeacher(name: String, cb: (String?) -> Unit) {
+    fun completeTeacher(
+        name: String,
+        cb: (String?) -> Unit,
+        tuitionName: String = name,
+        responsibilityAccepted: Boolean = false
+    ) {
         val cu = auth.currentUser ?: run { cb(str(R.string.err_sign_in_first)); return }
         val uid = cu.uid
         val trimmed = name.trim()
-        if (trimmed.isBlank()) { cb(str(R.string.err_enter_name)); return }
+        val trimmedTuition = tuitionName.trim()
+        when (validateCreateTuition(trimmed, trimmedTuition, responsibilityAccepted)) {
+            CreateTuitionError.EMPTY_NAME -> { cb(str(R.string.err_enter_name)); return }
+            CreateTuitionError.EMPTY_TUITION_NAME -> { cb(str(R.string.tuition_err_name)); return }
+            CreateTuitionError.RESPONSIBILITY_NOT_ACCEPTED -> { cb(str(R.string.tuition_err_responsibility)); return }
+            null -> Unit
+        }
         viewModelScope.launch {
             try {
                 val tid = db.collection(TuitionPaths.COL_TUITIONS).document().id
                 val b = db.batch()
                 b.set(
                     TuitionPaths.tuitionDoc(db, tid),
-                    TuitionPaths.newTuitionPayload(name = trimmed, ownerUid = uid)
+                    TuitionPaths.newTuitionPayload(name = trimmedTuition, ownerUid = uid)
                 )
                 b.set(
                     TuitionPaths.memberDoc(db, tid, uid),
@@ -663,6 +679,11 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         progress.value = emptyList()
         loadedSections.value = emptySet()
         sectionErrors.value = emptyMap()
+        activeTuitionMeta.value = null
+        teamMembers.value = emptyList()
+        teamInvites.value = emptyList()
+        teamLoading.value = false
+        teamError.value = null
         exportJob?.cancel()
         exportJob = null
         exportImport.reset()
@@ -758,16 +779,16 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         )
     }
 
-    private fun attachTeacherCoreSection(section: String) {
+    private fun attachTeacherCoreSection(section: String, owner: Boolean) {
         when (section) {
             "students" -> listen("students", tuitionCol(TuitionPaths.SUB_STUDENTS), Student::class.java, { o, id -> o.copy(id = id) }, students, { l -> l.sortedBy { it.name } }, onUpdate = { flushNotifBaselinesIfReady() })
             "chats" -> listen("chats", tuitionCol(TuitionPaths.SUB_CHATS), Chat::class.java, { o, id -> o.copy(id = id) }, chats, { it }, estimateTimestamps = true, onUpdate = { notifyLiveChats(it) })
             "presence" -> listen("presence", tuitionCol(TuitionPaths.SUB_PRESENCE), Presence::class.java, { o, id -> o.copy(id = id) }, presence, { it }, estimateTimestamps = true)
             "progress" -> listen("progress", tuitionCol(TuitionPaths.SUB_PROGRESS), ProgressRecord::class.java, { o, id -> o.copy(id = id) }, progress, { l -> l.sortedByDescending { it.date } }, estimateTimestamps = true)
             "attendance" -> attachTeacherAttendanceListener()
-            "payments" -> attachTeacherPaymentsListener(onlyMissingHistory = true)
+            "payments" -> if (owner) attachTeacherPaymentsListener(onlyMissingHistory = true) else markLoaded("payments")
             "homework" -> attachTeacherHomeworkListener()
-            "paymentClaims" -> attachTeacherClaimsListeners()
+            "paymentClaims" -> if (owner) attachTeacherClaimsListeners() else markLoaded("paymentClaims")
         }
     }
 
@@ -778,7 +799,7 @@ class AppVM(app: Application) : AndroidViewModel(app) {
             "settings" -> attachSettingsListener()
             "announcements" -> attachAnnouncementsListener()
             else -> if (u.role == "TEACHER") {
-                attachTeacherCoreSection(section)
+                attachTeacherCoreSection(section, owner = u.isOwner())
             } else {
                 val kids = u.children()
                 if (kids.isNotEmpty()) {
@@ -799,11 +820,21 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         sectionErrors.value = emptyMap()
 
         if (u.role == "TEACHER") {
-            attachTeacherCoreSection("students")
-            attachTeacherCoreSection("chats")
-            attachTeacherCoreSection("presence")
-            attachTeacherCoreSection("progress")
-            attachTeacherPaginatedListeners()
+            val owner = u.isOwner()
+            attachTeacherCoreSection("students", owner)
+            attachTeacherCoreSection("chats", owner)
+            attachTeacherCoreSection("presence", owner)
+            attachTeacherCoreSection("progress", owner)
+            attachTeacherAttendanceListener()
+            attachTeacherHomeworkListener()
+            if (owner) {
+                attachTeacherPaymentsListener()
+                attachTeacherClaimsListeners()
+            } else {
+                // Supporting teachers cannot read payments or claims in firestore.rules.
+                markLoaded("payments")
+                markLoaded("paymentClaims")
+            }
         } else {
             val kids = u.children()
             if (kids.isNotEmpty()) {

@@ -38,7 +38,15 @@ import com.example.ui.AppTextField
 
 @Composable
 fun FeesScreen(vm: AppVM, user: User, go: (String) -> Unit) {
-    val teacher = user.role == "TEACHER"
+    if (user.isSupportingTeacher()) {
+        EmptyView(
+            icon = Icons.Outlined.Payments,
+            title = stringResource(R.string.team_owner_only_title),
+            subtitle = stringResource(R.string.team_owner_only_sub)
+        )
+        return
+    }
+    val teacher = user.isOwner()
     val upiSettings by vm.upi.collectAsState()
     val students by vm.students.collectAsState()
     val pays by vm.payments.collectAsState()

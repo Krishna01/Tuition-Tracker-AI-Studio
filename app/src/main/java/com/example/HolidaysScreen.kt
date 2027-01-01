@@ -27,7 +27,8 @@ import com.example.ui.AppTextField
 
 @Composable
 fun HolidaysScreen(vm: AppVM, user: User) {
-    val teacher = user.role == "TEACHER"
+    val canEdit = user.isOwner()
+    val supporting = user.isSupportingTeacher()
     val holidays by vm.holidays.collectAsState()
     val loaded by vm.loadedSections.collectAsState()
     val errors by vm.sectionErrors.collectAsState()
@@ -56,9 +57,15 @@ fun HolidaysScreen(vm: AppVM, user: User) {
                     EmptyView(
                         icon = Icons.Outlined.BeachAccess,
                         title = stringResource(R.string.holidays_empty_title),
-                        subtitle = stringResource(if (teacher) R.string.holidays_empty_teacher else R.string.holidays_empty_parent),
-                        actionLabel = if (teacher) stringResource(R.string.holidays_add) else null,
-                        onAction = if (teacher) ({ showAdd = true }) else null
+                        subtitle = stringResource(
+                            when {
+                                canEdit -> R.string.holidays_empty_teacher
+                                supporting -> R.string.holidays_empty_supporting
+                                else -> R.string.holidays_empty_parent
+                            }
+                        ),
+                        actionLabel = if (canEdit) stringResource(R.string.holidays_add) else null,
+                        onAction = if (canEdit) ({ showAdd = true }) else null
                     )
                 } else {
                     LazyColumn(
@@ -92,7 +99,7 @@ fun HolidaysScreen(vm: AppVM, user: User) {
                                     start = AppSpacing.md,
                                     top = AppSpacing.md,
                                     bottom = AppSpacing.md,
-                                    end = if (teacher) AppSpacing.xs else AppSpacing.md
+                                    end = if (canEdit) AppSpacing.xs else AppSpacing.md
                                 )
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -117,7 +124,7 @@ fun HolidaysScreen(vm: AppVM, user: User) {
                                             StatusChip(badgeText, badgeBg, badgeFg)
                                         }
                                     }
-                                    if (teacher) {
+                                    if (canEdit) {
                                         AppIconButton(
                                             icon = Icons.Outlined.Delete,
                                             contentDescription = stringResource(R.string.holidays_delete_desc, h.title),
@@ -129,12 +136,12 @@ fun HolidaysScreen(vm: AppVM, user: User) {
                                 }
                             }
                         }
-                        if (teacher) item { Spacer(Modifier.height(72.dp)) }
+                        if (canEdit) item { Spacer(Modifier.height(72.dp)) }
                     }
                 }
             }
         }
-        if (teacher) {
+        if (canEdit) {
             FloatingActionButton(
                 onClick = { showAdd = true },
                 modifier = Modifier

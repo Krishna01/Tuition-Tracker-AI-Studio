@@ -41,11 +41,12 @@ fun PaymentScreen(vm: AppVM, user: User) {
     val errors by vm.sectionErrors.collectAsState()
     val claims by vm.claims.collectAsState()
 
-    if (user.role != "TEACHER") {
+    if (!user.isOwner()) {
+        val supporting = user.isSupportingTeacher()
         EmptyView(
             icon = Icons.Outlined.CreditCard,
-            title = stringResource(R.string.pay_parent_redirect_title),
-            subtitle = stringResource(R.string.pay_parent_redirect_sub)
+            title = stringResource(if (supporting) R.string.team_owner_only_title else R.string.pay_parent_redirect_title),
+            subtitle = stringResource(if (supporting) R.string.team_owner_only_sub else R.string.pay_parent_redirect_sub)
         )
         return
     }

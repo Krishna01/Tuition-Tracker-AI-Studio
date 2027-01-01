@@ -12,6 +12,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -27,12 +28,14 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MeetingRoom
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material.icons.outlined.Assignment
 import androidx.compose.material.icons.outlined.BeachAccess
 import androidx.compose.material.icons.outlined.CalendarMonth
@@ -40,6 +43,7 @@ import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.CreditCard
 import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.FileUpload
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.MeetingRoom
@@ -54,10 +58,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.ui.AppCard
 import com.example.ui.AppIconButton
 import com.example.ui.AppSpacing
 import kotlinx.coroutines.launch
@@ -114,16 +121,34 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainShell(vm: AppVM, user: User) {
-    val teacher = user.role == "TEACHER"
+    val isOwner = user.isOwner()
+    val isStaff = user.role == "TEACHER"
     var screen by rememberSaveable { mutableStateOf("dashboard") }
     var editId by rememberSaveable { mutableStateOf<String?>(null) }
     var showLanguageDialog by remember { mutableStateOf(false) }
     var showDeleteAccountDialog by remember { mutableStateOf(false) }
+    var showSwitcherDialog by remember { mutableStateOf(false) }
+    var showCreateTuitionDialog by remember { mutableStateOf(false) }
+    var showJoinInviteDialog by remember { mutableStateOf(false) }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val studs by vm.students.collectAsState()
+    val memberships by vm.tuitionMemberships.collectAsState()
+    val activeTid by vm.activeTuitionId.collectAsState()
+    val activeTuitionMeta by vm.activeTuitionMeta.collectAsState()
+    val activeMembership = memberships.firstOrNull { it.tuitionId == activeTid }
+    val activeTuitionName = activeTuitionMeta?.name?.takeIf { it.isNotBlank() }
+        ?: activeMembership?.name?.takeIf { it.isNotBlank() }
+        ?: stringResource(R.string.app_name)
+    val activeRoleLabel = stringResource(roleLabelRes(user.tuitionRole))
+
     LaunchedEffect(studs, user.studentId, user.allKids) { vm.ensureValidChild() }
+    LaunchedEffect(user.tuitionId, user.tuitionRole, screen) {
+        if (!isNavAllowedForUser(screen, user)) {
+            screen = "dashboard"
+        }
+    }
 
     val appCtx = LocalContext.current
     val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -136,44 +161,65 @@ fun MainShell(vm: AppVM, user: User) {
         }
     }
 
-    val items = if (teacher) listOf(
-        NavItem("dashboard", R.string.nav_dashboard, Icons.Filled.Home, Icons.Outlined.Home),
-        NavItem("students", R.string.nav_students, Icons.Filled.School, Icons.Outlined.School),
-        NavItem("attendance", R.string.nav_attendance, Icons.Filled.CalendarMonth, Icons.Outlined.CalendarMonth),
-        NavItem("holidays", R.string.nav_holidays, Icons.Filled.BeachAccess, Icons.Outlined.BeachAccess),
-        NavItem("presence", R.string.nav_presence, Icons.Filled.MeetingRoom, Icons.Outlined.MeetingRoom),
-        NavItem("progress", R.string.nav_progress, Icons.AutoMirrored.Filled.TrendingUp, Icons.AutoMirrored.Outlined.TrendingUp),
-        NavItem("fees", R.string.nav_fees_teacher, Icons.Filled.Payments, Icons.Outlined.Payments),
-        NavItem("homework", R.string.nav_homework, Icons.Filled.Assignment, Icons.Outlined.Assignment),
-        NavItem("chat", R.string.nav_messages, Icons.AutoMirrored.Filled.Chat, Icons.AutoMirrored.Outlined.Chat),
-        NavItem("announcements", R.string.nav_announcements, Icons.Filled.Campaign, Icons.Outlined.Campaign),
-        NavItem("payment", R.string.nav_payments, Icons.Filled.CreditCard, Icons.Outlined.CreditCard),
-        NavItem("export", R.string.nav_export, Icons.Filled.FileUpload, Icons.Outlined.FileUpload)
-    ) else listOf(
-        NavItem("dashboard", R.string.nav_dashboard, Icons.Filled.Home, Icons.Outlined.Home),
-        NavItem("profile", R.string.nav_student_profile, Icons.Filled.Person, Icons.Outlined.Person),
-        NavItem("attendance", R.string.nav_attendance, Icons.Filled.CalendarMonth, Icons.Outlined.CalendarMonth),
-        NavItem("holidays", R.string.nav_holidays, Icons.Filled.BeachAccess, Icons.Outlined.BeachAccess),
-        NavItem("presence", R.string.nav_presence, Icons.Filled.MeetingRoom, Icons.Outlined.MeetingRoom),
-        NavItem("progress", R.string.nav_progress, Icons.AutoMirrored.Filled.TrendingUp, Icons.AutoMirrored.Outlined.TrendingUp),
-        NavItem("fees", R.string.nav_fees_parent, Icons.Filled.Payments, Icons.Outlined.Payments),
-        NavItem("homework", R.string.nav_homework, Icons.Filled.Assignment, Icons.Outlined.Assignment),
-        NavItem("chat", R.string.nav_messages, Icons.AutoMirrored.Filled.Chat, Icons.AutoMirrored.Outlined.Chat),
-        NavItem("announcements", R.string.nav_announcements, Icons.Filled.Campaign, Icons.Outlined.Campaign)
-    )
+    val items = when {
+        isOwner -> listOf(
+            NavItem("dashboard", R.string.nav_dashboard, Icons.Filled.Home, Icons.Outlined.Home),
+            NavItem("students", R.string.nav_students, Icons.Filled.School, Icons.Outlined.School),
+            NavItem("attendance", R.string.nav_attendance, Icons.Filled.CalendarMonth, Icons.Outlined.CalendarMonth),
+            NavItem("holidays", R.string.nav_holidays, Icons.Filled.BeachAccess, Icons.Outlined.BeachAccess),
+            NavItem("presence", R.string.nav_presence, Icons.Filled.MeetingRoom, Icons.Outlined.MeetingRoom),
+            NavItem("progress", R.string.nav_progress, Icons.AutoMirrored.Filled.TrendingUp, Icons.AutoMirrored.Outlined.TrendingUp),
+            NavItem("fees", R.string.nav_fees_teacher, Icons.Filled.Payments, Icons.Outlined.Payments),
+            NavItem("homework", R.string.nav_homework, Icons.Filled.Assignment, Icons.Outlined.Assignment),
+            NavItem("chat", R.string.nav_messages, Icons.AutoMirrored.Filled.Chat, Icons.AutoMirrored.Outlined.Chat),
+            NavItem("announcements", R.string.nav_announcements, Icons.Filled.Campaign, Icons.Outlined.Campaign),
+            NavItem("team", R.string.nav_team, Icons.Filled.Groups, Icons.Outlined.Groups),
+            NavItem("payment", R.string.nav_payments, Icons.Filled.CreditCard, Icons.Outlined.CreditCard),
+            NavItem("export", R.string.nav_export, Icons.Filled.FileUpload, Icons.Outlined.FileUpload)
+        )
+        isStaff -> listOf(
+            NavItem("dashboard", R.string.nav_dashboard, Icons.Filled.Home, Icons.Outlined.Home),
+            NavItem("students", R.string.nav_students, Icons.Filled.School, Icons.Outlined.School),
+            NavItem("attendance", R.string.nav_attendance, Icons.Filled.CalendarMonth, Icons.Outlined.CalendarMonth),
+            NavItem("holidays", R.string.nav_holidays, Icons.Filled.BeachAccess, Icons.Outlined.BeachAccess),
+            NavItem("presence", R.string.nav_presence, Icons.Filled.MeetingRoom, Icons.Outlined.MeetingRoom),
+            NavItem("progress", R.string.nav_progress, Icons.AutoMirrored.Filled.TrendingUp, Icons.AutoMirrored.Outlined.TrendingUp),
+            NavItem("homework", R.string.nav_homework, Icons.Filled.Assignment, Icons.Outlined.Assignment),
+            NavItem("chat", R.string.nav_messages, Icons.AutoMirrored.Filled.Chat, Icons.AutoMirrored.Outlined.Chat),
+            NavItem("announcements", R.string.nav_announcements, Icons.Filled.Campaign, Icons.Outlined.Campaign),
+            NavItem("team", R.string.nav_team, Icons.Filled.Groups, Icons.Outlined.Groups)
+        )
+        else -> listOf(
+            NavItem("dashboard", R.string.nav_dashboard, Icons.Filled.Home, Icons.Outlined.Home),
+            NavItem("profile", R.string.nav_student_profile, Icons.Filled.Person, Icons.Outlined.Person),
+            NavItem("attendance", R.string.nav_attendance, Icons.Filled.CalendarMonth, Icons.Outlined.CalendarMonth),
+            NavItem("holidays", R.string.nav_holidays, Icons.Filled.BeachAccess, Icons.Outlined.BeachAccess),
+            NavItem("presence", R.string.nav_presence, Icons.Filled.MeetingRoom, Icons.Outlined.MeetingRoom),
+            NavItem("progress", R.string.nav_progress, Icons.AutoMirrored.Filled.TrendingUp, Icons.AutoMirrored.Outlined.TrendingUp),
+            NavItem("fees", R.string.nav_fees_parent, Icons.Filled.Payments, Icons.Outlined.Payments),
+            NavItem("homework", R.string.nav_homework, Icons.Filled.Assignment, Icons.Outlined.Assignment),
+            NavItem("chat", R.string.nav_messages, Icons.AutoMirrored.Filled.Chat, Icons.AutoMirrored.Outlined.Chat),
+            NavItem("announcements", R.string.nav_announcements, Icons.Filled.Campaign, Icons.Outlined.Campaign)
+        )
+    }
 
-    val title = if (screen == "studentForm") {
-        stringResource(if (editId == null) R.string.nav_add_student else R.string.nav_edit_student)
-    } else if (screen == "chat" && vm.chatTitle != null) {
-        vm.chatTitle.orEmpty()
-    } else {
-        items.find { it.key == screen }?.let { stringResource(it.labelRes) } ?: stringResource(R.string.app_name)
+    val title = when {
+        screen == "studentForm" -> stringResource(
+            when {
+                !isOwner -> R.string.nav_student_profile
+                editId == null -> R.string.nav_add_student
+                else -> R.string.nav_edit_student
+            }
+        )
+        screen == "team" -> stringResource(R.string.nav_team)
+        screen == "chat" && vm.chatTitle != null -> vm.chatTitle.orEmpty()
+        else -> items.find { it.key == screen }?.let { stringResource(it.labelRes) } ?: stringResource(R.string.app_name)
     }
 
     val currentLang = remember(appCtx) { LocaleHelper.currentLanguage(appCtx) }
 
     BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
-    BackHandler(!drawer.isOpen && screen != "dashboard" && screen != "studentForm") {
+    BackHandler(!drawer.isOpen && screen != "dashboard" && screen != "studentForm" && screen != "studentView") {
         screen = "dashboard"
     }
 
@@ -190,11 +236,41 @@ fun MainShell(vm: AppVM, user: User) {
                     }
                     Spacer(Modifier.height(AppSpacing.sm))
                     Text(user.name, style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        stringResource(if (teacher) R.string.role_teacher else R.string.role_parent),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Spacer(Modifier.height(AppSpacing.sm))
+                    AppCard(
+                        onClick = {
+                            scope.launch { drawer.close() }
+                            showSwitcherDialog = true
+                        },
+                        onClickLabel = stringResource(R.string.switcher_open_desc),
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentPadding = PaddingValues(horizontal = AppSpacing.md, vertical = AppSpacing.sm),
+                        modifier = Modifier.fillMaxWidth().testTag("tuition_switcher_drawer_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(AppSpacing.xs)
+                            ) {
+                                Text(
+                                    text = activeTuitionName,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                TuitionRoleChip(user.tuitionRole)
+                            }
+                            Icon(
+                                imageVector = Icons.Default.UnfoldMore,
+                                contentDescription = stringResource(R.string.switcher_open_desc),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
                 HorizontalDivider()
                 Spacer(Modifier.height(AppSpacing.sm))
@@ -262,11 +338,39 @@ fun MainShell(vm: AppVM, user: User) {
         }
     ) {
         Scaffold(
-            bottomBar = { if (!imeVisible && screen != "studentForm") BottomTabs(screen, user, vm) { screen = it } },
+            bottomBar = { if (!imeVisible && screen != "studentForm" && screen != "studentView") BottomTabs(screen, user, vm) { screen = it } },
             topBar = {
-                if (screen != "studentForm") {
+                if (screen != "studentForm" && screen != "studentView") {
                     TopAppBar(
-                        title = { Text(title) },
+                        title = {
+                            Column(
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = AppSpacing.touchTarget)
+                                    .clickable { showSwitcherDialog = true }
+                                    .testTag("tuition_switcher_topbar_button"),
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs)
+                                ) {
+                                    Text(
+                                        text = "$activeTuitionName • $activeRoleLabel",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Default.UnfoldMore,
+                                        contentDescription = stringResource(R.string.switcher_open_desc),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
+                        },
                         navigationIcon = {
                             AppIconButton(
                                 icon = Icons.Default.Menu,
@@ -280,14 +384,24 @@ fun MainShell(vm: AppVM, user: User) {
             }
         ) { pad ->
             Box(Modifier.padding(pad).fillMaxSize()) {
-                when (screen) {
+                if (!isNavAllowedForUser(screen, user)) {
+                    EmptyView(
+                        icon = Icons.Outlined.Groups,
+                        title = stringResource(R.string.team_owner_only_title),
+                        subtitle = stringResource(R.string.team_owner_only_sub),
+                        actionLabel = stringResource(R.string.nav_dashboard),
+                        onAction = { screen = "dashboard" }
+                    )
+                } else when (screen) {
                     "dashboard" -> Dashboard(vm, user) { screen = it }
                     "students" -> StudentList(
-                        vm,
-                        onAdd = { editId = null; screen = "studentForm" },
-                        onOpen = { editId = it; screen = "studentForm" }
+                        vm = vm,
+                        isOwner = isOwner,
+                        onAdd = { if (isOwner) { editId = null; screen = "studentForm" } },
+                        onOpen = { editId = it; screen = if (isOwner) "studentForm" else "studentView" }
                     )
-                    "studentForm" -> StudentForm(vm, editId) { screen = "students" }
+                    "studentForm" -> StudentForm(vm, editId, isOwner = true) { screen = "students" }
+                    "studentView" -> StudentForm(vm, editId, isOwner = false) { screen = "students" }
                     "profile" -> Profile(vm, user)
                     "attendance" -> AttendanceScreen(vm, user)
                     "holidays" -> HolidaysScreen(vm, user)
@@ -295,6 +409,13 @@ fun MainShell(vm: AppVM, user: User) {
                     "fees" -> FeesScreen(vm, user) { screen = it }
                     "homework" -> HomeworkScreen(vm, user)
                     "announcements" -> AnnouncementScreen(vm, user)
+                    "team" -> TeamScreen(
+                        vm = vm,
+                        user = user,
+                        onCreateTuition = { showCreateTuitionDialog = true },
+                        onJoinByInvite = { showJoinInviteDialog = true },
+                        onLeftTuition = { screen = "dashboard" }
+                    )
                     "export" -> ExportScreen(vm)
                     "payment" -> PaymentScreen(vm, user)
                     "chat" -> ChatScreen(vm, user)
@@ -302,6 +423,46 @@ fun MainShell(vm: AppVM, user: User) {
                 }
             }
         }
+    }
+
+    if (showSwitcherDialog) {
+        TuitionSwitcherDialog(
+            memberships = memberships,
+            activeTuitionId = activeTid,
+            onSelect = { tid ->
+                showSwitcherDialog = false
+                if (tid != activeTid) {
+                    vm.switchTuition(tid) { ok ->
+                        if (ok) screen = "dashboard"
+                    }
+                }
+            },
+            onCreateTuition = {
+                showSwitcherDialog = false
+                showCreateTuitionDialog = true
+            },
+            onJoinByInvite = {
+                showSwitcherDialog = false
+                showJoinInviteDialog = true
+            },
+            onDismiss = { showSwitcherDialog = false }
+        )
+    }
+
+    if (showCreateTuitionDialog) {
+        CreateTuitionDialog(
+            vm = vm,
+            onDismiss = { showCreateTuitionDialog = false },
+            onCreated = { screen = "dashboard" }
+        )
+    }
+
+    if (showJoinInviteDialog) {
+        JoinByInviteDialog(
+            vm = vm,
+            onDismiss = { showJoinInviteDialog = false },
+            onJoined = { screen = "dashboard" }
+        )
     }
 
     if (showLanguageDialog) {
@@ -318,7 +479,7 @@ fun MainShell(vm: AppVM, user: User) {
     if (showDeleteAccountDialog) {
         DeleteAccountDialog(
             vm = vm,
-            isTeacher = teacher,
+            isTeacher = isOwner,
             onDismiss = { showDeleteAccountDialog = false }
         )
     }

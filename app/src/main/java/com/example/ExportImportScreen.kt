@@ -63,11 +63,12 @@ private enum class PreviewStatusFilter { ALL, NEW, DUPLICATE, INVALID }
 
 @Composable
 fun ExportImportScreen(vm: AppVM) {
-    if (vm.user?.role != "TEACHER") {
+    if (vm.user?.isOwner() != true) {
+        val supporting = vm.user?.isSupportingTeacher() == true
         EmptyView(
             icon = Icons.Outlined.WarningAmber,
-            title = stringResource(R.string.expimp_teacher_only_title),
-            subtitle = stringResource(R.string.expimp_teacher_only_sub)
+            title = stringResource(if (supporting) R.string.team_owner_only_title else R.string.expimp_teacher_only_title),
+            subtitle = stringResource(if (supporting) R.string.team_owner_only_sub else R.string.expimp_teacher_only_sub)
         )
         return
     }

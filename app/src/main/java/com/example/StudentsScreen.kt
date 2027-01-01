@@ -42,19 +42,26 @@ import com.example.ui.AppSpacing
 import com.example.ui.AppTextField
 
 @Composable
-fun StudentList(vm: AppVM, onAdd: () -> Unit, onOpen: (String) -> Unit) {
+fun StudentList(
+    vm: AppVM,
+    isOwner: Boolean = true,
+    onAdd: () -> Unit,
+    onOpen: (String) -> Unit
+) {
     val students by vm.students.collectAsState()
     val pays by vm.payments.collectAsState()
     val loaded by vm.loadedSections.collectAsState()
     val errors by vm.sectionErrors.collectAsState()
     var q by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf("ALL") }
-    val withFee = students.map { it to feeStat(it, pays) }
-    val dueCount = withFee.count { (s, f) -> isActive(s) && f.due > 0 }
+    val withFee = remember(students, pays, isOwner) {
+        students.map { it to if (isOwner) feeStat(it, pays) else null }
+    }
+    val dueCount = if (isOwner) withFee.count { (s, f) -> isActive(s) && (f?.due ?: 0.0) > 0 } else 0
     val activeCount = students.count { isActive(it) }
     val list = withFee.filter { (s, f) ->
         s.name.contains(q, ignoreCase = true) && when (filter) {
-            "DUE" -> isActive(s) && f.due > 0
+            "DUE" -> isOwner && isActive(s) && (f?.due ?: 0.0) > 0
             "ACTIVE" -> isActive(s)
             "ENDED" -> !isActive(s)
             else -> true
@@ -72,6 +79,20 @@ fun StudentList(vm: AppVM, onAdd: () -> Unit, onOpen: (String) -> Unit) {
                 if (err != null) {
                     ErrorBanner(err, onRetry = { vm.retrySync() }, modifier = Modifier.padding(bottom = AppSpacing.sm))
                 }
+                if (!isOwner) {
+                    AppCard(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        contentPadding = PaddingValues(AppSpacing.md),
+                        modifier = Modifier.padding(bottom = AppSpacing.sm)
+                    ) {
+                        Text(
+                            stringResource(R.string.students_read_only_notice),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
+                    }
+                }
                 AppTextField(
                     value = q,
                     onValueChange = { q = it },
@@ -84,7 +105,9 @@ fun StudentList(vm: AppVM, onAdd: () -> Unit, onOpen: (String) -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)
                 ) {
                     FilterChip(filter == "ALL", { filter = "ALL" }, shape = AppShapes.chip, label = { Text(stringResource(R.string.students_filter_all, students.size)) }, modifier = Modifier.defaultMinSize(minHeight = AppSpacing.touchTarget))
-                    FilterChip(filter == "DUE", { filter = "DUE" }, shape = AppShapes.chip, label = { Text(stringResource(R.string.students_filter_due, dueCount)) }, modifier = Modifier.defaultMinSize(minHeight = AppSpacing.touchTarget))
+                    if (isOwner) {
+                        FilterChip(filter == "DUE", { filter = "DUE" }, shape = AppShapes.chip, label = { Text(stringResource(R.string.students_filter_due, dueCount)) }, modifier = Modifier.defaultMinSize(minHeight = AppSpacing.touchTarget))
+                    }
                     FilterChip(filter == "ACTIVE", { filter = "ACTIVE" }, shape = AppShapes.chip, label = { Text(stringResource(R.string.students_filter_active, activeCount)) }, modifier = Modifier.defaultMinSize(minHeight = AppSpacing.touchTarget))
                     FilterChip(filter == "ENDED", { filter = "ENDED" }, shape = AppShapes.chip, label = { Text(stringResource(R.string.students_filter_ended, students.size - activeCount)) }, modifier = Modifier.defaultMinSize(minHeight = AppSpacing.touchTarget))
                 }
@@ -92,9 +115,11 @@ fun StudentList(vm: AppVM, onAdd: () -> Unit, onOpen: (String) -> Unit) {
                     EmptyView(
                         icon = Icons.Outlined.Group,
                         title = stringResource(R.string.students_empty_title),
-                        subtitle = stringResource(R.string.students_empty_sub),
-                        actionLabel = stringResource(R.string.nav_add_student),
-                        onAction = onAdd
+                        subtitle = stringResource(
+                            if (isOwner) R.string.students_empty_sub else R.string.dash_welcome_supporting_sub
+                        ),
+                        actionLabel = if (isOwner) stringResource(R.string.nav_add_student) else null,
+                        onAction = if (isOwner) onAdd else null
                     )
                 } else if (list.isEmpty()) {
                     EmptyView(
@@ -132,21 +157,23 @@ fun StudentList(vm: AppVM, onAdd: () -> Unit, onOpen: (String) -> Unit) {
                                 }
                                 when {
                                     !isActive(s) -> StatusChip(stringResource(R.string.status_ended), MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
-                                    f.due > 0 -> StatusChip(stringResource(R.string.status_due_amount, inr(f.due)), MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
-                                    else -> StatusChip(stringResource(R.string.status_paid), MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
+                                    isOwner && (f?.due ?: 0.0) > 0 -> StatusChip(stringResource(R.string.status_due_amount, inr(f?.due ?: 0.0)), MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
+                                    isOwner -> StatusChip(stringResource(R.string.status_paid), MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
                                 }
                             }
                         }
                     }
-                    item { Spacer(Modifier.height(72.dp)) }
+                    if (isOwner) item { Spacer(Modifier.height(72.dp)) }
                 }
             }
         }
-        FloatingActionButton(
-            onClick = onAdd,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(AppSpacing.lg).testTag("add_student_fab")
-        ) {
-            Icon(Icons.Default.Add, contentDescription = stringResource(R.string.nav_add_student))
+        if (isOwner) {
+            FloatingActionButton(
+                onClick = onAdd,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(AppSpacing.lg).testTag("add_student_fab")
+            ) {
+                Icon(Icons.Default.Add, contentDescription = stringResource(R.string.nav_add_student))
+            }
         }
     }
 }
@@ -161,14 +188,18 @@ private fun FormSection(title: String, content: @Composable ColumnScope.() -> Un
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StudentForm(vm: AppVM, id: String?, done: () -> Unit) {
+fun StudentForm(vm: AppVM, id: String?, isOwner: Boolean = true, done: () -> Unit) {
     val students by vm.students.collectAsState()
     val loaded by vm.loadedSections.collectAsState()
     val errors by vm.sectionErrors.collectAsState()
     val ex = students.find { it.id == id }
 
     val ctx = LocalContext.current
-    val formTitle = stringResource(if (id == null) R.string.nav_add_student else R.string.nav_edit_student)
+    val formTitle = when {
+        !isOwner -> ex?.name?.ifBlank { stringResource(R.string.nav_student_profile) } ?: stringResource(R.string.nav_student_profile)
+        id == null -> stringResource(R.string.nav_add_student)
+        else -> stringResource(R.string.nav_edit_student)
+    }
 
     if (id != null && ex == null) {
         val loading = vm.isLoading(loaded, errors, "students")
@@ -246,7 +277,7 @@ fun StudentForm(vm: AppVM, id: String?, done: () -> Unit) {
         notes != initialNotes
 
     val onCancel: () -> Unit = {
-        if (hasChanges) confirmDiscard = true else done()
+        if (isOwner && hasChanges) confirmDiscard = true else done()
     }
 
     val onSave: () -> Unit = {
@@ -296,14 +327,16 @@ fun StudentForm(vm: AppVM, id: String?, done: () -> Unit) {
         TopAppBar(
             title = { Text(formTitle) },
             actions = {
-                AppIconButton(
-                    icon = Icons.Default.Check,
-                    contentDescription = stringResource(R.string.common_save),
-                    onClick = onSave,
-                    enabled = !saving,
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    testTag = "save_student_button"
-                )
+                if (isOwner) {
+                    AppIconButton(
+                        icon = Icons.Default.Check,
+                        contentDescription = stringResource(R.string.common_save),
+                        onClick = onSave,
+                        enabled = !saving,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        testTag = "save_student_button"
+                    )
+                }
                 AppIconButton(
                     icon = Icons.Default.Close,
                     contentDescription = stringResource(R.string.common_cancel),
@@ -312,7 +345,7 @@ fun StudentForm(vm: AppVM, id: String?, done: () -> Unit) {
                     tint = MaterialTheme.colorScheme.onSurface,
                     testTag = "cancel_student_button"
                 )
-                if (ex != null) {
+                if (isOwner && ex != null) {
                     Box {
                         AppIconButton(
                             icon = Icons.Default.MoreVert,
@@ -347,12 +380,26 @@ fun StudentForm(vm: AppVM, id: String?, done: () -> Unit) {
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(AppSpacing.lg),
             verticalArrangement = Arrangement.spacedBy(AppSpacing.md)
         ) {
+            if (!isOwner) {
+                AppCard(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    contentPadding = PaddingValues(AppSpacing.md)
+                ) {
+                    Text(
+                        stringResource(R.string.students_read_only_notice),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
+            }
             FormSection(stringResource(R.string.student_section_basic)) {
                 AppTextField(
                     value = name,
                     onValueChange = { name = it; nameError = null },
                     label = stringResource(R.string.student_name),
                     error = nameError,
+                    enabled = isOwner,
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
                 )
@@ -360,6 +407,7 @@ fun StudentForm(vm: AppVM, id: String?, done: () -> Unit) {
                     value = grade,
                     onValueChange = { grade = it },
                     label = stringResource(R.string.student_grade),
+                    enabled = isOwner,
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
                 )
@@ -367,6 +415,7 @@ fun StudentForm(vm: AppVM, id: String?, done: () -> Unit) {
                     value = subjects,
                     onValueChange = { subjects = it },
                     label = stringResource(R.string.student_subjects),
+                    enabled = isOwner,
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
                 )
@@ -374,38 +423,53 @@ fun StudentForm(vm: AppVM, id: String?, done: () -> Unit) {
                     label = stringResource(R.string.student_dob_opt),
                     value = dob,
                     onChange = { dob = it },
-                    allowClear = true
+                    enabled = isOwner,
+                    allowClear = isOwner
                 )
             }
             FormSection(stringResource(R.string.student_section_batch)) {
-                TimeField(stringResource(R.string.student_batch_time_opt), batch, { batch = it })
-                Text(stringResource(R.string.student_batch_hint), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (isOwner) {
+                    TimeField(stringResource(R.string.student_batch_time_opt), batch, { batch = it })
+                    Text(stringResource(R.string.student_batch_hint), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    AppTextField(
+                        value = batchLabel(batch).ifBlank { "—" },
+                        onValueChange = {},
+                        label = stringResource(R.string.student_batch_time_opt),
+                        enabled = false,
+                        singleLine = true
+                    )
+                }
                 AppDateField(
                     label = stringResource(R.string.student_joining_date),
                     value = join,
-                    onChange = { join = it; endDateError = null }
+                    onChange = { join = it; endDateError = null },
+                    enabled = isOwner
                 )
                 AppDateField(
                     label = stringResource(R.string.student_ending_date),
                     value = end,
                     onChange = { end = it; endDateError = null },
-                    allowClear = true,
+                    enabled = isOwner,
+                    allowClear = isOwner,
                     error = endDateError
                 )
             }
-            FormSection(stringResource(R.string.student_section_fees)) {
-                AppAmountField(
-                    value = fee,
-                    onValueChange = { fee = it; feeError = null },
-                    label = stringResource(R.string.student_fee_per_month),
-                    error = feeError
-                )
-                if (ex != null && ex.feeHistory.isNotEmpty()) {
-                    Text(
-                        "${stringResource(R.string.student_fee_history_label)}: ${formatFeeHistorySummary(ex.feeHistory)}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+            if (isOwner) {
+                FormSection(stringResource(R.string.student_section_fees)) {
+                    AppAmountField(
+                        value = fee,
+                        onValueChange = { fee = it; feeError = null },
+                        label = stringResource(R.string.student_fee_per_month),
+                        error = feeError
                     )
+                    if (ex != null && ex.feeHistory.isNotEmpty()) {
+                        Text(
+                            "${stringResource(R.string.student_fee_history_label)}: ${formatFeeHistorySummary(ex.feeHistory)}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
             FormSection(stringResource(R.string.student_section_guardian)) {
@@ -413,6 +477,7 @@ fun StudentForm(vm: AppVM, id: String?, done: () -> Unit) {
                     value = guardian,
                     onValueChange = { guardian = it },
                     label = stringResource(R.string.student_guardian_name),
+                    enabled = isOwner,
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next)
                 )
@@ -420,6 +485,7 @@ fun StudentForm(vm: AppVM, id: String?, done: () -> Unit) {
                     value = phone,
                     onValueChange = { phone = it },
                     label = stringResource(R.string.student_phone),
+                    enabled = isOwner,
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Next)
                 )
@@ -429,11 +495,12 @@ fun StudentForm(vm: AppVM, id: String?, done: () -> Unit) {
                     value = notes,
                     onValueChange = { notes = it },
                     label = stringResource(R.string.student_notes),
+                    enabled = isOwner,
                     singleLine = false,
                     minLines = 2
                 )
             }
-            if (ex != null) {
+            if (isOwner && ex != null) {
                 FormSection(stringResource(R.string.student_section_code)) {
                     if (ex.parentCode.isBlank()) {
                         Text(stringResource(R.string.student_no_code_yet), style = MaterialTheme.typography.bodyMedium)

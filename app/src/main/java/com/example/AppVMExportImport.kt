@@ -249,7 +249,7 @@ private suspend fun AppVM.fetchExportMessages(
 }
 
 fun AppVM.startExport(selected: Set<ExportDataset>, filter: ExportFilter) {
-    if (user?.role != "TEACHER") return
+    if (user?.isOwner() != true) return
     val st = exportImport
     if (st.exporting.value) return
     val ordered = ExportDataset.entries.filter { it in selected }
@@ -409,7 +409,7 @@ fun AppVM.cancelExport() {
 }
 
 fun AppVM.downloadImportTemplate(kind: ImportKind) {
-    if (user?.role != "TEACHER") return
+    if (user?.isOwner() != true) return
     val slug = when (kind) {
         ImportKind.STUDENTS -> "students_template.csv"
         ImportKind.PAYMENTS -> "fee_payments_template.csv"
@@ -436,7 +436,7 @@ fun AppVM.selectImportKind(kind: ImportKind) {
 }
 
 fun AppVM.loadImportPreview(kind: ImportKind, uri: Uri) {
-    if (user?.role != "TEACHER") return
+    if (user?.isOwner() != true) return
     val st = exportImport
     if (st.importing.value || st.loadingPreview.value) return
 
@@ -536,7 +536,7 @@ fun AppVM.togglePaymentDuplicate(lineNumber: Int) {
 }
 
 fun AppVM.commitImport() {
-    if (user?.role != "TEACHER") return
+    if (user?.isOwner() != true) return
     val st = exportImport
     if (st.importing.value || st.loadingPreview.value) return
     when (st.importKind.value) {

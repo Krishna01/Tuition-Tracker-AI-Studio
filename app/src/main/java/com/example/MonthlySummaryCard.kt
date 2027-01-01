@@ -126,7 +126,8 @@ fun MonthlySummaryCard(
     vm: AppVM,
     students: List<Student>,
     payments: List<Payment>,
-    attendance: List<Attendance>
+    attendance: List<Attendance>,
+    showFees: Boolean = true
 ) {
     val currentMonth = remember { YearMonthKey.now() }
     var month by remember { mutableStateOf(currentMonth) }
@@ -187,22 +188,24 @@ fun MonthlySummaryCard(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)
         ) {
-            SummaryMetricTile(
-                icon = Icons.Outlined.Payments,
-                label = stringResource(R.string.summary_collected),
-                value = inr(summary.collected),
-                subtitle = "${month.shortMonthName()} ${month.year}",
-                highlight = false,
-                modifier = Modifier.weight(1f)
-            )
-            SummaryMetricTile(
-                icon = Icons.Outlined.PendingActions,
-                label = stringResource(R.string.summary_pending_today),
-                value = inr(summary.pendingToday),
-                subtitle = null,
-                highlight = summary.pendingToday > 0,
-                modifier = Modifier.weight(1f)
-            )
+            if (showFees) {
+                SummaryMetricTile(
+                    icon = Icons.Outlined.Payments,
+                    label = stringResource(R.string.summary_collected),
+                    value = inr(summary.collected),
+                    subtitle = "${month.shortMonthName()} ${month.year}",
+                    highlight = false,
+                    modifier = Modifier.weight(1f)
+                )
+                SummaryMetricTile(
+                    icon = Icons.Outlined.PendingActions,
+                    label = stringResource(R.string.summary_pending_today),
+                    value = inr(summary.pendingToday),
+                    subtitle = null,
+                    highlight = summary.pendingToday > 0,
+                    modifier = Modifier.weight(1f)
+                )
+            }
             SummaryMetricTile(
                 icon = Icons.Outlined.CheckCircle,
                 label = stringResource(R.string.summary_attendance),

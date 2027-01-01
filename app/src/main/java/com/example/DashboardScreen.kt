@@ -65,7 +65,7 @@ fun Dashboard(vm: AppVM, user: User, go: (String) -> Unit) {
         if (err != null) ErrorBanner(err, onRetry = { vm.retrySync() })
         Text(stringResource(R.string.dash_hello, user.name), style = MaterialTheme.typography.headlineSmall)
         if (user.role == "TEACHER") {
-            TeacherHome(vm, students, pays, att, presence, claims, holidays, go)
+            TeacherHome(vm, user.isOwner(), students, pays, att, presence, claims, holidays, go)
         } else {
             ChildPicker(vm, user, students, showAddWhenSingle = true)
             ParentHome(vm, user, students, pays, att, presence, chats, anns, hw, holidays, go)
@@ -114,6 +114,7 @@ private fun ShortcutTile(
 @Composable
 private fun TeacherHome(
     vm: AppVM,
+    isOwner: Boolean,
     students: List<Student>,
     pays: List<Payment>,
     att: List<Attendance>,
@@ -126,9 +127,11 @@ private fun TeacherHome(
         EmptyView(
             icon = Icons.Outlined.School,
             title = stringResource(R.string.dash_welcome_title),
-            subtitle = stringResource(R.string.dash_welcome_subtitle),
-            actionLabel = stringResource(R.string.nav_add_student),
-            onAction = { go("students") }
+            subtitle = stringResource(
+                if (isOwner) R.string.dash_welcome_subtitle else R.string.dash_welcome_supporting_sub
+            ),
+            actionLabel = if (isOwner) stringResource(R.string.nav_add_student) else null,
+            onAction = if (isOwner) ({ go("students") }) else null
         )
         return
     }
@@ -140,10 +143,12 @@ private fun TeacherHome(
     val inClass = active.count { s ->
         currentPresence(presence.find { it.id == s.id }, s.batchTime)?.let { it.entryAt != null && it.exitAt == null } == true
     }
-    val pendingClaims = claims.count { it.status == "PENDING" }
+    val pendingClaims = if (isOwner) claims.count { it.status == "PENDING" } else 0
     val thisMonth = remember { YearMonthKey.now() }
-    val breakdown = remember(students, pays, thisMonth) { feeBreakdownAll(students, pays, thisMonth) }
-    val allTimeReceived = remember(pays) { pays.sumOf { it.amount } }
+    val breakdown = remember(students, pays, thisMonth, isOwner) {
+        if (isOwner) feeBreakdownAll(students, pays, thisMonth) else null
+    }
+    val allTimeReceived = remember(pays, isOwner) { if (isOwner) pays.sumOf { it.amount } else 0.0 }
 
     if (todayHoliday != null) {
         AppCard(
@@ -164,7 +169,7 @@ private fun TeacherHome(
         }
     }
 
-    if (pendingClaims > 0) {
+    if (isOwner && pendingClaims > 0) {
         AppCard(
             onClick = { go("payment") },
             onClickLabel = stringResource(R.string.dash_review_claims_action),
@@ -210,54 +215,58 @@ private fun TeacherHome(
             Modifier.weight(1f)
         ) { go("students") }
     }
-    Row(
-        Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-        horizontalArrangement = Arrangement.spacedBy(AppSpacing.md)
-    ) {
-        AppCard(
-            modifier = Modifier.weight(1f).fillMaxHeight().testTag("teacher_received_card"),
-            contentPadding = PaddingValues(AppSpacing.md)
+    if (isOwner && breakdown != null) {
+        Row(
+            Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.md)
         ) {
-            Text(
-                stringResource(R.string.dash_received_in_month, thisMonth.shortMonthName()),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(inr(breakdown.paidThisMonth), style = MaterialTheme.typography.titleLarge)
-            Text(
-                stringResource(R.string.dash_received_all_time, inr(allTimeReceived)),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        AppCard(
-            modifier = Modifier.weight(1f).fillMaxHeight().testTag("teacher_pending_card"),
-            contentPadding = PaddingValues(AppSpacing.md)
-        ) {
-            Text(
-                stringResource(R.string.dash_total_pending_today),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(inr(breakdown.totalPending), style = MaterialTheme.typography.titleLarge)
-            Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.xs)) {
+            AppCard(
+                modifier = Modifier.weight(1f).fillMaxHeight().testTag("teacher_received_card"),
+                contentPadding = PaddingValues(AppSpacing.md)
+            ) {
                 Text(
-                    stringResource(R.string.dash_earlier_months_amount, inr(breakdown.earlierDue)),
-                    style = MaterialTheme.typography.labelSmall,
+                    stringResource(R.string.dash_received_in_month, thisMonth.shortMonthName()),
+                    style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Text(inr(breakdown.paidThisMonth), style = MaterialTheme.typography.titleLarge)
                 Text(
-                    stringResource(R.string.dash_this_month_amount, inr(breakdown.thisMonthDue)),
+                    stringResource(R.string.dash_received_all_time, inr(allTimeReceived)),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            AppCard(
+                modifier = Modifier.weight(1f).fillMaxHeight().testTag("teacher_pending_card"),
+                contentPadding = PaddingValues(AppSpacing.md)
+            ) {
+                Text(
+                    stringResource(R.string.dash_total_pending_today),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(inr(breakdown.totalPending), style = MaterialTheme.typography.titleLarge)
+                Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.xs)) {
+                    Text(
+                        stringResource(R.string.dash_earlier_months_amount, inr(breakdown.earlierDue)),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        stringResource(R.string.dash_this_month_amount, inr(breakdown.thisMonthDue)),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
         }
     }
-    MonthlySummaryCard(vm, students, pays, att)
-    AppCard(contentPadding = PaddingValues(AppSpacing.md)) {
-        AppSectionTitle(stringResource(R.string.dash_fee_trend_title))
-        TrendChart(pays)
+    MonthlySummaryCard(vm, students, pays, att, showFees = isOwner)
+    if (isOwner) {
+        AppCard(contentPadding = PaddingValues(AppSpacing.md)) {
+            AppSectionTitle(stringResource(R.string.dash_fee_trend_title))
+            TrendChart(pays)
+        }
     }
 
     val birthdays = birthdaysToday(students)

@@ -21,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,6 +49,8 @@ fun DeleteAccountDialog(
     onDismiss: () -> Unit
 ) {
     val ctx = LocalContext.current
+    val memberships by vm.tuitionMemberships.collectAsState()
+    val ownsAnyTuition = memberships.any { it.role == "OWNER" } || (memberships.isEmpty() && isTeacher)
     val needsPassword = remember(vm) { vm.usesPasswordAuth() }
     var eraseAll by remember { mutableStateOf(false) }
     var password by remember { mutableStateOf("") }
@@ -64,12 +67,12 @@ fun DeleteAccountDialog(
             Column(verticalArrangement = Arrangement.spacedBy(AppSpacing.md)) {
                 Text(
                     stringResource(
-                        if (isTeacher) R.string.account_delete_teacher_body
+                        if (ownsAnyTuition) R.string.account_delete_teacher_body
                         else R.string.account_delete_parent_body
                     ),
                     style = MaterialTheme.typography.bodyMedium
                 )
-                if (isTeacher) {
+                if (ownsAnyTuition) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -151,7 +154,7 @@ fun DeleteAccountDialog(
                     busy = true
                     vm.deleteAccount(
                         uiContext = ctx,
-                        eraseAllTeacherData = isTeacher && eraseAll,
+                        eraseAllTeacherData = ownsAnyTuition && eraseAll,
                         password = if (needsPassword) password else null
                     ) { error, cancelled ->
                         busy = false
