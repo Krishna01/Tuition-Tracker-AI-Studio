@@ -67,7 +67,36 @@ fun Dashboard(vm: AppVM, user: User, go: (String) -> Unit) {
         if (user.role == "TEACHER") {
             TeacherHome(vm, user.isOwner(), students, pays, att, presence, claims, holidays, go)
         } else {
-            ChildPicker(vm, user, students, showAddWhenSingle = true)
+            val memberships by vm.tuitionMemberships.collectAsState()
+            val parentTuitionCount = memberships.count { it.role == "PARENT" && it.studentIds.isNotEmpty() }
+            if (parentTuitionCount > 1) {
+                AppCard(
+                    onClick = { go("allChildren") },
+                    onClickLabel = stringResource(R.string.switcher_all_children),
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    contentPadding = PaddingValues(AppSpacing.md),
+                    modifier = Modifier.testTag("all_children_dashboard_card")
+                ) {
+                    Text(
+                        stringResource(R.string.all_children_view_card_title, parentTuitionCount),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                    Text(
+                        stringResource(R.string.all_children_view_card_sub),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
+                    )
+                }
+            }
+            ChildPicker(
+                vm = vm,
+                user = user,
+                students = students,
+                showAddWhenSingle = true,
+                onOpenAllChildren = { go("allChildren") }
+            )
             ParentHome(vm, user, students, pays, att, presence, chats, anns, hw, holidays, go)
         }
     }

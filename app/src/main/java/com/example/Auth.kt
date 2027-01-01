@@ -417,6 +417,7 @@ fun SetupScreen(vm: AppVM) {
     var inviteTuitionId by remember { mutableStateOf("") }
     var foundInvite by remember { mutableStateOf<InviteLookupResult.Found?>(null) }
     var code by remember { mutableStateOf("") }
+    var parentConsentAccepted by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var showLang by remember { mutableStateOf(false) }
@@ -488,6 +489,24 @@ fun SetupScreen(vm: AppVM) {
                     testTag = "setup_parent_code_input",
                     modifier = fw
                 )
+                Row(
+                    modifier = fw
+                        .defaultMinSize(minHeight = AppSpacing.touchTarget)
+                        .clickable(enabled = !busy) { parentConsentAccepted = !parentConsentAccepted; msg = null },
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Checkbox(
+                        checked = parentConsentAccepted,
+                        onCheckedChange = { if (!busy) { parentConsentAccepted = it; msg = null } },
+                        modifier = Modifier.testTag("setup_parent_consent_checkbox")
+                    )
+                    Spacer(Modifier.width(AppSpacing.xs))
+                    Text(
+                        stringResource(R.string.parent_consent_checkbox),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = AppSpacing.sm)
+                    )
+                }
                 Text(
                     stringResource(R.string.setup_parent_hint),
                     style = MaterialTheme.typography.labelMedium,
@@ -632,10 +651,20 @@ fun SetupScreen(vm: AppVM) {
                             responsibilityAccepted = responsibilityAccepted
                         )
                     } else {
-                        vm.completeParent(name, code, cb)
+                        vm.completeParent(
+                            name = name,
+                            code = code,
+                            cb = cb,
+                            adultConfirmed = parentConsentAccepted,
+                            consentAccepted = parentConsentAccepted
+                        )
                     }
                 },
-                enabled = !busy && (role != "TEACHER" || (responsibilityAccepted && tuitionName.isNotBlank())),
+                enabled = !busy && when (role) {
+                    "TEACHER" -> responsibilityAccepted && tuitionName.isNotBlank()
+                    "PARENT" -> parentConsentAccepted && name.isNotBlank() && normalizeParentCode(code).length == 8
+                    else -> true
+                },
                 loading = busy,
                 testTag = "setup_continue_button",
                 modifier = fw

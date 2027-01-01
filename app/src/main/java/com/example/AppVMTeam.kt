@@ -66,6 +66,7 @@ internal fun isNavAllowedForUser(route: String, user: User): Boolean = when (rou
     "fees" -> user.isOwner() || user.role == "PARENT"
     "students", "studentView", "team" -> user.isStaff() || (user.role == "TEACHER" && user.tuitionRole.isBlank())
     "profile" -> user.role != "TEACHER"
+    "allChildren" -> true
     else -> true
 }
 

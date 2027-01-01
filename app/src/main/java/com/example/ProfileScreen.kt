@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.input.ImeAction
@@ -43,6 +44,7 @@ fun Profile(vm: AppVM, user: User) {
     val holidays by vm.holidays.collectAsState()
     val loaded by vm.loadedSections.collectAsState()
     val errors by vm.sectionErrors.collectAsState()
+    val consentAt by vm.activeConsentAt.collectAsState()
     var showEdit by remember { mutableStateOf(false) }
 
     val loading = vm.isLoading(loaded, errors, "students", "payments", "attendance")
@@ -93,6 +95,17 @@ fun Profile(vm: AppVM, user: User) {
     ) {
         if (err != null) ErrorBanner(err, onRetry = { vm.retrySync() })
         if (user.children().size > 1) ChildPicker(vm, user, students)
+        consentAt?.let { ts ->
+            val formatted = remember(ts) {
+                java.text.SimpleDateFormat("dd MMM yyyy, hh:mm a", java.util.Locale.getDefault())
+                    .format(ts.toDate())
+            }
+            Text(
+                stringResource(R.string.parent_consent_saved_label, formatted),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         AppCard(
             containerColor = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer
@@ -248,15 +261,25 @@ private fun InfoSection(title: String, rows: List<Triple<ImageVector, String, St
 }
 
 @Composable
-fun ChildPicker(vm: AppVM, user: User, students: List<Student>, allowAll: Boolean = true, showAddWhenSingle: Boolean = false) {
+fun ChildPicker(
+    vm: AppVM,
+    user: User,
+    students: List<Student>,
+    allowAll: Boolean = true,
+    showAddWhenSingle: Boolean = false,
+    onOpenAllChildren: (() -> Unit)? = null
+) {
     var isOpen by remember { mutableStateOf(false) }
     var showAdd by remember { mutableStateOf(false) }
+    val memberships by vm.tuitionMemberships.collectAsState()
+    val parentTuitionCount = memberships.count { it.role == "PARENT" && it.studentIds.isNotEmpty() }
     val kids = students.filter { it.id in user.children() }
     if (kids.size <= 1 && !showAddWhenSingle) return
     if (kids.size <= 1) {
         AppTextButton(
             text = stringResource(R.string.child_add_another),
-            onClick = { showAdd = true }
+            onClick = { showAdd = true },
+            modifier = Modifier.testTag("child_picker_add_button")
         )
     } else {
         val allLabel = stringResource(R.string.child_all)
@@ -271,39 +294,22 @@ fun ChildPicker(vm: AppVM, user: User, students: List<Student>, allowAll: Boolea
             DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) {
                 if (allowAll) DropdownMenuItem(text = { Text(allLabel) }, onClick = { vm.selectChild(null); isOpen = false })
                 kids.forEach { k -> DropdownMenuItem(text = { Text(k.name) }, onClick = { vm.selectChild(k.id); isOpen = false }) }
+                if (parentTuitionCount > 1 && onOpenAllChildren != null) {
+                    HorizontalDivider()
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.switcher_all_children)) },
+                        onClick = { isOpen = false; onOpenAllChildren() }
+                    )
+                }
                 HorizontalDivider()
                 DropdownMenuItem(text = { Text(stringResource(R.string.child_add_menu)) }, onClick = { isOpen = false; showAdd = true })
             }
         }
     }
     if (showAdd) {
-        var code by remember { mutableStateOf("") }
-        var err by remember { mutableStateOf<String?>(null) }
-        var busy by remember { mutableStateOf(false) }
-        AppFormDialog(
-            title = stringResource(R.string.child_add_title),
-            confirmLabel = stringResource(R.string.common_add),
-            busy = busy,
-            onConfirm = {
-                busy = true
-                err = null
-                vm.addChild(code) { e ->
-                    busy = false
-                    if (e == null) showAdd = false else err = e
-                }
-            },
+        LinkChildDialog(
+            vm = vm,
             onDismiss = { showAdd = false }
-        ) {
-            Text(stringResource(R.string.child_add_desc), style = MaterialTheme.typography.bodyMedium)
-            AppTextField(
-                value = code,
-                onValueChange = { code = it; err = null },
-                label = stringResource(R.string.child_parent_code),
-                error = err,
-                enabled = !busy,
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done)
-            )
-        }
+        )
     }
 }

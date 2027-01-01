@@ -818,3 +818,97 @@ test('counter anti-tampering: blocks batch-adding/deleting multiple students, re
     await assertFails(b.commit());
   }
 });
+
+test('step 5 multi-tuition parent: per-tuition consent, linking multiple tuitions/children, and revocation/deletion isolation', async () => {
+  await seedTwoTuitions();
+  const ts = past();
+  const badFuture = future();
+
+  // Seed a second student + code in tB so we can test unlinked read denial in both tuitions
+  await testEnv.withSecurityRulesDisabled(async (raw) => {
+    const db = raw.firestore(DATABASE_ID);
+    await db.doc('tuitions/tB/students/stuB2').set({
+      name: 'Neha', dob: '2014-04-04', joinDate: '2026-01-01', endDate: null,
+      monthlyFee: 1500, guardianName: 'Other B', phone: '9000000088',
+      grade: '6', subjects: 'Science', notes: '', parentCode: 'CODEB222', batchTime: '19:00',
+    });
+    await db.doc('codes/CODEB222').set({ type: 'PARENT', tuitionId: 'tB', studentId: 'stuB2', active: true, createdAt: ts });
+    await db.doc('users/pMulti').set({ name: 'Multi Parent', email: 'pmulti@example.com', tuitionIds: [], childLinks: [], createdAt: ts });
+  });
+
+  const pMulti = ctx('pMulti', 'pmulti@example.com');
+  const ownerA = ctx('ownerA', 'ownera@example.com');
+
+  // 1. Future consentAt or missing consentVersion rejected on create
+  await assertFails(pMulti.doc('tuitions/tA/parentAccess/pMulti').set({
+    studentIds: ['stuA1'], lastCode: 'CODEA111',
+    adultConfirmed: true, consentAccepted: true, consentAt: badFuture, consentVersion: '1.0-test',
+  }));
+  await assertFails(pMulti.doc('tuitions/tA/parentAccess/pMulti').set({
+    studentIds: ['stuA1'], lastCode: 'CODEA111',
+    adultConfirmed: true, consentAccepted: true, consentAt: ts, consentVersion: '',
+  }));
+
+  // 2. Link child in tuition A and child in tuition B with valid per-tuition consent
+  await assertSucceeds(pMulti.doc('tuitions/tA/parentAccess/pMulti').set({
+    studentIds: ['stuA1'], lastCode: 'CODEA111',
+    adultConfirmed: true, consentAccepted: true, consentAt: ts, consentVersion: '1.0-test',
+  }));
+  await assertSucceeds(pMulti.doc('tuitions/tB/parentAccess/pMulti').set({
+    studentIds: ['stuB1'], lastCode: 'CODEB111',
+    adultConfirmed: true, consentAccepted: true, consentAt: ts, consentVersion: '1.0-test',
+  }));
+
+  // 3. Can read own linked children in BOTH tuitions; CANNOT read unlinked students or other parents
+  await assertSucceeds(pMulti.doc('tuitions/tA/students/stuA1').get());
+  await assertSucceeds(pMulti.doc('tuitions/tB/students/stuB1').get());
+  await assertFails(pMulti.doc('tuitions/tA/students/stuA2').get());
+  await assertFails(pMulti.doc('tuitions/tB/students/stuB2').get());
+  await assertFails(pMulti.doc('tuitions/tA/parentAccess/parentA').get());
+
+  // 4. Adding a second child inside tA enforces valid active code, consentAt, consentVersion, and no sneaking
+  await assertFails(pMulti.doc('tuitions/tA/parentAccess/pMulti').update({
+    studentIds: ['stuA1', 'stuA2'], lastCode: 'CODEA222',
+    consentAt: badFuture, consentVersion: '1.0-test',
+  }));
+  await assertFails(pMulti.doc('tuitions/tA/parentAccess/pMulti').update({
+    studentIds: ['stuA1', 'stuA2'], lastCode: 'CODEA222',
+    consentAt: ts, consentVersion: '',
+  }));
+  await assertFails(pMulti.doc('tuitions/tA/parentAccess/pMulti').update({
+    studentIds: ['stuA1', 'stuB2'], lastCode: 'CODEA222',
+    consentAt: ts, consentVersion: '1.0-test',
+  }));
+
+  // Revoke CODEA222 -> parent cannot add stuA2 with revoked code
+  await assertSucceeds(ownerA.doc('codes/CODEA222').update({ active: false, revokedAt: ts }));
+  await assertFails(pMulti.doc('tuitions/tA/parentAccess/pMulti').update({
+    studentIds: ['stuA1', 'stuA2'], lastCode: 'CODEA222',
+    consentAt: ts, consentVersion: '1.0-test',
+  }));
+
+  // Re-seed an active replacement code for stuA2 -> valid add succeeds
+  await testEnv.withSecurityRulesDisabled(async (raw) => {
+    const db = raw.firestore(DATABASE_ID);
+    await db.doc('codes/CODEA223').set({ type: 'PARENT', tuitionId: 'tA', studentId: 'stuA2', active: true, createdAt: ts });
+  });
+  await assertSucceeds(pMulti.doc('tuitions/tA/parentAccess/pMulti').update({
+    studentIds: ['stuA1', 'stuA2'], lastCode: 'CODEA223',
+    consentAt: ts, consentVersion: '1.0-test',
+  }));
+  await assertSucceeds(pMulti.doc('tuitions/tA/students/stuA2').get());
+  await assertFails(pMulti.doc('tuitions/tB/students/stuB2').get());
+
+  // 5. Revoking parent access or deleting tA blocks tA completely without affecting tB
+  await testEnv.withSecurityRulesDisabled(async (raw) => {
+    const db = raw.firestore(DATABASE_ID);
+    await db.doc('tuitions/tA').update({ status: 'DELETED', deletedAt: ts });
+  });
+  await assertFails(pMulti.doc('tuitions/tA').get());
+  await assertFails(pMulti.doc('tuitions/tA/students/stuA1').get());
+  await assertFails(pMulti.doc('tuitions/tA/parentAccess/pMulti').get());
+  await assertSucceeds(pMulti.doc('tuitions/tB').get());
+  await assertSucceeds(pMulti.doc('tuitions/tB/students/stuB1').get());
+  await assertSucceeds(pMulti.doc('tuitions/tB/parentAccess/pMulti').get());
+});
+

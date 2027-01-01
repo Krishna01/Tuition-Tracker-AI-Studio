@@ -261,6 +261,6 @@ class Step3MultiTutorTest {
         assertFalse(pa.consentAccepted)
         assertTrue(pa.studentIds.isEmpty())
 
-        assertEquals(15L, NotificationScheduler.INTERVAL_MINUTES)
+        assertEquals(60L, NotificationScheduler.INTERVAL_MINUTES)
     }
 }

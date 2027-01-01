@@ -23,6 +23,7 @@ import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
 import kotlinx.coroutines.CancellationException
@@ -79,6 +80,10 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     val teamInvites = MutableStateFlow<List<TuitionInvite>>(emptyList())
     val teamLoading = MutableStateFlow(false)
     val teamError = MutableStateFlow<String?>(null)
+    val activeConsentAt = MutableStateFlow<com.google.firebase.Timestamp?>(null)
+    val allChildrenGroups = MutableStateFlow<List<TuitionChildrenGroup>>(emptyList())
+    val allChildrenLoading = MutableStateFlow(false)
+    val allChildrenHasUnavailable = MutableStateFlow(false)
     internal var lastLoadedUid: String? = null
     internal var scopeToken: Long = 0L
 
@@ -408,7 +413,8 @@ class AppVM(app: Application) : AndroidViewModel(app) {
                             name = t.name,
                             role = "PARENT",
                             status = t.status,
-                            studentIds = pa.studentIds
+                            studentIds = pa.studentIds,
+                            consentAt = pa.consentAt
                         )
                     }
                 }
@@ -425,6 +431,7 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         val app = getApplication<Application>()
         val uiRole = if (chosen.role in listOf("OWNER", "TEACHER")) "TEACHER" else "PARENT"
         activeTuitionId.value = chosen.tuitionId
+        activeConsentAt.value = chosen.consentAt
         childPrefs.edit { putString("active_tuition_$uid", chosen.tuitionId) }
         AttachmentCache.ensureScope(app, uid, chosen.tuitionId)
         val u = if (uiRole == "PARENT") {
@@ -545,36 +552,46 @@ class AppVM(app: Application) : AndroidViewModel(app) {
     ) {
         val cu = auth.currentUser ?: run { cb(str(R.string.err_sign_in_first)); return }
         val uid = cu.uid
-        val c = code.uppercase().filter { it.isLetterOrDigit() }
-        if (name.isBlank() || c.length != 8) {
-            cb(str(R.string.err_enter_name_and_code))
-            return
-        }
-        if (!adultConfirmed || !consentAccepted) {
-            cb(str(R.string.err_code_not_found_net))
+        val c = normalizeParentCode(code)
+        validateParentSetup(name, code, adultConfirmed, consentAccepted)?.let { err ->
+            cb(str(parentCodeErrorMessageRes(err)))
             return
         }
         viewModelScope.launch {
             try {
-                val d = TuitionPaths.codeDoc(db, c).get().await()
-                val tid = d.getString("tuitionId")
-                val sid = d.getString("studentId")
-                val active = d.getBoolean("active") == true
-                if (!d.exists() || !active || tid.isNullOrBlank() || sid.isNullOrBlank()) {
-                    cb(str(R.string.err_code_not_found))
-                    return@launch
+                val d = try {
+                    TuitionPaths.codeDoc(db, c).get().await()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: FirebaseFirestoreException) {
+                    if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                        cb(str(parentCodeErrorMessageRes(mapParentCodeException(isPermissionDenied = true))))
+                        return@launch
+                    }
+                    throw e
                 }
+                val check = classifyParentCodeSnapshot(
+                    exists = d.exists(),
+                    active = d.getBoolean("active") == true,
+                    used = d.getBoolean("used") == true,
+                    type = d.getString("type"),
+                    tuitionId = d.getString("tuitionId"),
+                    studentId = d.getString("studentId"),
+                    alreadyLinkedInTuition = emptySet()
+                )
+                val valid = when (check) {
+                    is ParentCodeCheckResult.Valid -> check
+                    is ParentCodeCheckResult.Invalid -> {
+                        cb(str(parentCodeErrorMessageRes(check.error)))
+                        return@launch
+                    }
+                }
+                val tid = valid.tuitionId
+                val sid = valid.studentId
                 val b = db.batch()
                 b.set(
                     TuitionPaths.parentAccessDoc(db, tid, uid),
-                    mapOf(
-                        "studentIds" to listOf(sid),
-                        "lastCode" to c,
-                        "adultConfirmed" to true,
-                        "consentAccepted" to true,
-                        "consentAt" to FieldValue.serverTimestamp(),
-                        "consentVersion" to CONSENT_VERSION_TESTING
-                    )
+                    buildParentAccessCreatePayload(sid, c)
                 )
                 b.set(
                     TuitionPaths.userDoc(db, uid),
@@ -586,11 +603,21 @@ class AppVM(app: Application) : AndroidViewModel(app) {
                     )
                 )
                 b.commit().await()
-                childPrefs.edit { putString("active_tuition_$uid", tid) }
+                childPrefs.edit {
+                    putString("active_tuition_$uid", tid)
+                    putString("child_${uid}_$tid", sid)
+                }
                 loadProfile()
                 cb(null)
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: FirebaseFirestoreException) {
+                handleFirestoreError(e, OperationType.CREATE, "users/$uid")
+                if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                    cb(str(R.string.err_code_revoked))
+                } else {
+                    cb(friendlyErr(e, R.string.err_code_not_found_net))
+                }
             } catch (e: Exception) {
                 handleFirestoreError(e, OperationType.CREATE, "users/$uid")
                 cb(friendlyErr(e, R.string.err_code_not_found_net))
@@ -684,6 +711,10 @@ class AppVM(app: Application) : AndroidViewModel(app) {
         teamInvites.value = emptyList()
         teamLoading.value = false
         teamError.value = null
+        activeConsentAt.value = null
+        allChildrenGroups.value = emptyList()
+        allChildrenLoading.value = false
+        allChildrenHasUnavailable.value = false
         exportJob?.cancel()
         exportJob = null
         exportImport.reset()

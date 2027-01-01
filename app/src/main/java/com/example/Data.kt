@@ -108,7 +108,8 @@ data class TuitionMembership(
     val name: String,
     val role: String, // "OWNER", "TEACHER", or "PARENT"
     val status: String,
-    val studentIds: List<String> = emptyList()
+    val studentIds: List<String> = emptyList(),
+    val consentAt: Timestamp? = null
 )
 
 /** All children of a parent account. */

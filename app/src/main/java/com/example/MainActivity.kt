@@ -130,6 +130,7 @@ fun MainShell(vm: AppVM, user: User) {
     var showSwitcherDialog by remember { mutableStateOf(false) }
     var showCreateTuitionDialog by remember { mutableStateOf(false) }
     var showJoinInviteDialog by remember { mutableStateOf(false) }
+    var showLinkChildDialog by remember { mutableStateOf(false) }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
@@ -138,6 +139,7 @@ fun MainShell(vm: AppVM, user: User) {
     val activeTid by vm.activeTuitionId.collectAsState()
     val activeTuitionMeta by vm.activeTuitionMeta.collectAsState()
     val activeMembership = memberships.firstOrNull { it.tuitionId == activeTid }
+    val parentTuitionCount = memberships.count { it.role == "PARENT" && it.studentIds.isNotEmpty() }
     val activeTuitionName = activeTuitionMeta?.name?.takeIf { it.isNotBlank() }
         ?: activeMembership?.name?.takeIf { it.isNotBlank() }
         ?: stringResource(R.string.app_name)
@@ -189,18 +191,21 @@ fun MainShell(vm: AppVM, user: User) {
             NavItem("announcements", R.string.nav_announcements, Icons.Filled.Campaign, Icons.Outlined.Campaign),
             NavItem("team", R.string.nav_team, Icons.Filled.Groups, Icons.Outlined.Groups)
         )
-        else -> listOf(
-            NavItem("dashboard", R.string.nav_dashboard, Icons.Filled.Home, Icons.Outlined.Home),
-            NavItem("profile", R.string.nav_student_profile, Icons.Filled.Person, Icons.Outlined.Person),
-            NavItem("attendance", R.string.nav_attendance, Icons.Filled.CalendarMonth, Icons.Outlined.CalendarMonth),
-            NavItem("holidays", R.string.nav_holidays, Icons.Filled.BeachAccess, Icons.Outlined.BeachAccess),
-            NavItem("presence", R.string.nav_presence, Icons.Filled.MeetingRoom, Icons.Outlined.MeetingRoom),
-            NavItem("progress", R.string.nav_progress, Icons.AutoMirrored.Filled.TrendingUp, Icons.AutoMirrored.Outlined.TrendingUp),
-            NavItem("fees", R.string.nav_fees_parent, Icons.Filled.Payments, Icons.Outlined.Payments),
-            NavItem("homework", R.string.nav_homework, Icons.Filled.Assignment, Icons.Outlined.Assignment),
-            NavItem("chat", R.string.nav_messages, Icons.AutoMirrored.Filled.Chat, Icons.AutoMirrored.Outlined.Chat),
-            NavItem("announcements", R.string.nav_announcements, Icons.Filled.Campaign, Icons.Outlined.Campaign)
-        )
+        else -> buildList {
+            add(NavItem("dashboard", R.string.nav_dashboard, Icons.Filled.Home, Icons.Outlined.Home))
+            if (parentTuitionCount > 1) {
+                add(NavItem("allChildren", R.string.nav_all_children, Icons.Filled.Groups, Icons.Outlined.Groups))
+            }
+            add(NavItem("profile", R.string.nav_student_profile, Icons.Filled.Person, Icons.Outlined.Person))
+            add(NavItem("attendance", R.string.nav_attendance, Icons.Filled.CalendarMonth, Icons.Outlined.CalendarMonth))
+            add(NavItem("holidays", R.string.nav_holidays, Icons.Filled.BeachAccess, Icons.Outlined.BeachAccess))
+            add(NavItem("presence", R.string.nav_presence, Icons.Filled.MeetingRoom, Icons.Outlined.MeetingRoom))
+            add(NavItem("progress", R.string.nav_progress, Icons.AutoMirrored.Filled.TrendingUp, Icons.AutoMirrored.Outlined.TrendingUp))
+            add(NavItem("fees", R.string.nav_fees_parent, Icons.Filled.Payments, Icons.Outlined.Payments))
+            add(NavItem("homework", R.string.nav_homework, Icons.Filled.Assignment, Icons.Outlined.Assignment))
+            add(NavItem("chat", R.string.nav_messages, Icons.AutoMirrored.Filled.Chat, Icons.AutoMirrored.Outlined.Chat))
+            add(NavItem("announcements", R.string.nav_announcements, Icons.Filled.Campaign, Icons.Outlined.Campaign))
+        }
     }
 
     val title = when {
@@ -212,6 +217,7 @@ fun MainShell(vm: AppVM, user: User) {
             }
         )
         screen == "team" -> stringResource(R.string.nav_team)
+        screen == "allChildren" -> stringResource(R.string.nav_all_children)
         screen == "chat" && vm.chatTitle != null -> vm.chatTitle.orEmpty()
         else -> items.find { it.key == screen }?.let { stringResource(it.labelRes) } ?: stringResource(R.string.app_name)
     }
@@ -403,6 +409,15 @@ fun MainShell(vm: AppVM, user: User) {
                     "studentForm" -> StudentForm(vm, editId, isOwner = true) { screen = "students" }
                     "studentView" -> StudentForm(vm, editId, isOwner = false) { screen = "students" }
                     "profile" -> Profile(vm, user)
+                    "allChildren" -> AllChildrenScreen(
+                        vm = vm,
+                        onLinkChild = { showLinkChildDialog = true },
+                        onSelectChild = { tid, sid ->
+                            vm.switchTuitionAndChild(tid, sid) { ok ->
+                                if (ok) screen = "dashboard"
+                            }
+                        }
+                    )
                     "attendance" -> AttendanceScreen(vm, user)
                     "holidays" -> HolidaysScreen(vm, user)
                     "progress" -> ProgressScreen(vm, user)
@@ -445,7 +460,25 @@ fun MainShell(vm: AppVM, user: User) {
                 showSwitcherDialog = false
                 showJoinInviteDialog = true
             },
+            onLinkChild = {
+                showSwitcherDialog = false
+                showLinkChildDialog = true
+            },
+            onViewAllChildren = if (parentTuitionCount > 0) {
+                {
+                    showSwitcherDialog = false
+                    screen = "allChildren"
+                }
+            } else null,
             onDismiss = { showSwitcherDialog = false }
+        )
+    }
+
+    if (showLinkChildDialog) {
+        LinkChildDialog(
+            vm = vm,
+            onDismiss = { showLinkChildDialog = false },
+            onLinked = { screen = "dashboard" }
         )
     }
 

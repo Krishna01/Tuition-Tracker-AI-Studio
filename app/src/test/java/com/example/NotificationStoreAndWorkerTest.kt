@@ -97,13 +97,13 @@ class NotificationStoreAndWorkerTest {
     }
 
     @Test
-    fun `notification worker keeps public reflective constructor and 15 min interval`() {
+    fun `notification worker keeps public reflective constructor and 60 min interval`() {
         val ctor = NotificationWorker::class.java.getConstructor(
             Context::class.java,
             WorkerParameters::class.java
         )
         assertNotNull(ctor)
-        assertEquals(15L, NotificationScheduler.INTERVAL_MINUTES)
+        assertEquals(60L, NotificationScheduler.INTERVAL_MINUTES)
         assertEquals("tuition_bg_notifications", NotificationScheduler.WORK_NAME)
     }
 

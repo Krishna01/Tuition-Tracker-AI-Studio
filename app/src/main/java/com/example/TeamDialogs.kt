@@ -17,6 +17,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.AddBusiness
+import androidx.compose.material.icons.outlined.ChildCare
+import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -64,6 +66,8 @@ fun TuitionSwitcherDialog(
     onSelect: (String) -> Unit,
     onCreateTuition: () -> Unit,
     onJoinByInvite: () -> Unit,
+    onLinkChild: (() -> Unit)? = null,
+    onViewAllChildren: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     AlertDialog(
@@ -117,6 +121,24 @@ fun TuitionSwitcherDialog(
                     }
                 }
                 HorizontalDivider(Modifier.padding(vertical = AppSpacing.xs))
+                if (onViewAllChildren != null) {
+                    AppSecondaryButton(
+                        text = stringResource(R.string.switcher_all_children),
+                        onClick = onViewAllChildren,
+                        icon = Icons.Outlined.Groups,
+                        testTag = "switcher_all_children_button",
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                if (onLinkChild != null) {
+                    AppSecondaryButton(
+                        text = stringResource(R.string.switcher_link_child),
+                        onClick = onLinkChild,
+                        icon = Icons.Outlined.ChildCare,
+                        testTag = "switcher_link_child_button",
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
                 AppSecondaryButton(
                     text = stringResource(R.string.switcher_create_tuition),
                     onClick = onCreateTuition,
@@ -342,4 +364,95 @@ fun JoinByInviteDialog(
             )
         }
     )
+}
+
+/**
+ * Shared dialog to link a child from any tuition via an 8-character parent code.
+ * Always requires the 18+/guardian consent checkbox before submitting.
+ */
+@Composable
+fun LinkChildDialog(
+    vm: AppVM,
+    onDismiss: () -> Unit,
+    onLinked: () -> Unit = {}
+) {
+    val ctx = LocalContext.current
+    var code by remember { mutableStateOf("") }
+    var consentAccepted by remember { mutableStateOf(false) }
+    var err by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+
+    val cleanCode = normalizeParentCode(code)
+
+    AppFormDialog(
+        title = stringResource(R.string.link_child_title),
+        confirmLabel = stringResource(R.string.link_child_button),
+        busy = busy,
+        confirmEnabled = consentAccepted && cleanCode.length == 8,
+        error = err,
+        confirmTestTag = "link_child_confirm_button",
+        onConfirm = {
+            err = null
+            when {
+                cleanCode.length != 8 -> err = ctx.getString(R.string.err_enter_code_8)
+                !consentAccepted -> err = ctx.getString(R.string.parent_consent_err_required)
+                else -> {
+                    busy = true
+                    vm.linkChildByCode(
+                        rawCode = code,
+                        adultConfirmed = consentAccepted,
+                        consentAccepted = consentAccepted
+                    ) { error ->
+                        busy = false
+                        if (error != null) {
+                            err = error
+                        } else {
+                            onLinked()
+                            onDismiss()
+                        }
+                    }
+                }
+            }
+        },
+        onDismiss = onDismiss
+    ) {
+        Text(
+            stringResource(R.string.link_child_desc),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        AppTextField(
+            value = code,
+            onValueChange = { code = it; err = null },
+            label = stringResource(R.string.child_parent_code),
+            enabled = !busy,
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            testTag = "link_child_code_input"
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = AppSpacing.touchTarget)
+                .clickable(enabled = !busy) { consentAccepted = !consentAccepted; err = null },
+            verticalAlignment = Alignment.Top
+        ) {
+            Checkbox(
+                checked = consentAccepted,
+                onCheckedChange = { if (!busy) { consentAccepted = it; err = null } },
+                modifier = Modifier.testTag("link_child_consent_checkbox")
+            )
+            Spacer(Modifier.width(AppSpacing.xs))
+            Text(
+                stringResource(R.string.parent_consent_checkbox),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(top = AppSpacing.sm)
+            )
+        }
+        Text(
+            stringResource(R.string.parent_consent_per_tuition_note),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
 }

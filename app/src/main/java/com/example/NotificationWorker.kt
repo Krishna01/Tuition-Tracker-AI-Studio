@@ -27,7 +27,7 @@ import java.util.concurrent.TimeUnit
 
 object NotificationScheduler {
     const val WORK_NAME = "tuition_bg_notifications"
-    const val INTERVAL_MINUTES = 15L
+    const val INTERVAL_MINUTES = 60L
 
     fun schedule(context: Context) {
         val constraints = Constraints.Builder()
@@ -42,7 +42,7 @@ object NotificationScheduler {
             .build()
         WorkManager.getInstance(context.applicationContext).enqueueUniquePeriodicWork(
             WORK_NAME,
-            ExistingPeriodicWorkPolicy.KEEP,
+            ExistingPeriodicWorkPolicy.UPDATE,
             request
         )
     }
@@ -52,9 +52,48 @@ object NotificationScheduler {
     }
 }
 
+internal data class TuitionCheckSummary(
+    val alerts: List<AlertItem>,
+    val shouldRetry: Boolean,
+    val skippedUnavailableIds: List<String>,
+    val transientFailedIds: List<String>
+)
+
+internal sealed class SingleTuitionOutcome {
+    data class Ok(val alerts: List<AlertItem>) : SingleTuitionOutcome()
+    data object SkippedUnavailable : SingleTuitionOutcome()
+    data object TransientFailure : SingleTuitionOutcome()
+}
+
 /**
- * Periodic background worker (every 15 min until Step 5, network required) that checks Firestore
- * across each accessible non-DELETED tuition using tuition-scoped paths and NotificationStore keys.
+ * Runs notification checks independently for every candidate tuition ID.
+ * A revoked, deleted, or failing tuition never prevents the remaining tuitions from being checked.
+ */
+internal suspend fun runTuitionChecks(
+    candidateTuitionIds: Collection<String>,
+    checkOne: suspend (String) -> SingleTuitionOutcome
+): TuitionCheckSummary {
+    val allFresh = mutableListOf<AlertItem>()
+    val skipped = mutableListOf<String>()
+    val transient = mutableListOf<String>()
+    for (tid in candidateTuitionIds) {
+        when (val outcome = checkOne(tid)) {
+            is SingleTuitionOutcome.Ok -> allFresh += outcome.alerts
+            SingleTuitionOutcome.SkippedUnavailable -> skipped += tid
+            SingleTuitionOutcome.TransientFailure -> transient += tid
+        }
+    }
+    return TuitionCheckSummary(
+        alerts = allFresh,
+        shouldRetry = transient.isNotEmpty(),
+        skippedUnavailableIds = skipped,
+        transientFailedIds = transient
+    )
+}
+
+/**
+ * Periodic background worker (every 60 min, network required) that checks Firestore
+ * across each accessible non-DELETED tuition and every linked child using tuition-scoped keys.
  */
 @Keep
 class NotificationWorker(
@@ -89,29 +128,28 @@ class NotificationWorker(
             }
             if (candidateTuitionIds.isEmpty()) return Result.success()
 
-            val allFresh = mutableListOf<AlertItem>()
-            var shouldRetry = false
-
-            for (tid in candidateTuitionIds) {
+            val summary = runTuitionChecks(candidateTuitionIds) { tid ->
                 try {
-                    val fresh = checkTuition(db, uid, tid, nowMs, text)
-                    allFresh += fresh
+                    SingleTuitionOutcome.Ok(checkTuition(db, uid, tid, nowMs, text))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: FirebaseFirestoreException) {
                     handleFirestoreError(e, OperationType.LIST, TuitionPaths.tuitionPath(tid))
-                    if (e.code != FirebaseFirestoreException.Code.PERMISSION_DENIED &&
-                        e.code != FirebaseFirestoreException.Code.UNAUTHENTICATED
+                    if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED ||
+                        e.code == FirebaseFirestoreException.Code.UNAUTHENTICATED ||
+                        e.code == FirebaseFirestoreException.Code.NOT_FOUND
                     ) {
-                        shouldRetry = true
+                        SingleTuitionOutcome.SkippedUnavailable
+                    } else {
+                        SingleTuitionOutcome.TransientFailure
                     }
                 }
             }
 
-            if (allFresh.isNotEmpty()) {
-                Notifs.show(applicationContext, allFresh.map { it.title to it.body }, resCtx)
+            if (summary.alerts.isNotEmpty()) {
+                Notifs.show(applicationContext, summary.alerts.map { it.title to it.body }, resCtx)
             }
-            if (shouldRetry) Result.retry() else Result.success()
+            if (summary.shouldRetry) Result.retry() else Result.success()
         } catch (e: CancellationException) {
             throw e
         } catch (e: FirebaseFirestoreException) {
@@ -269,86 +307,97 @@ class NotificationWorker(
         val progressRecords = mutableListOf<ProgressRecord>()
 
         for (sid in childIds) {
-            // Exact match to existing composite index: homework (studentId ASC, date DESC)
-            TuitionPaths.tuitionCollection(db, tid, TuitionPaths.SUB_HOMEWORK)
-                .whereEqualTo("studentId", sid)
-                .whereGreaterThanOrEqualTo("date", hwCutoffDate)
-                .orderBy("date", Query.Direction.DESCENDING)
-                .get()
-                .await()
-                .documents
-                .mapNotNullTo(homework) { d ->
-                    d.toObject(Homework::class.java, behavior)?.copy(id = d.id)
-                        ?.takeIf { it.uploadedBy == "Teacher" && NotificationLogic.shouldIncludeTimestamp(it.createdAt?.toDate()?.time ?: 0L, sinceMs) }
-                }
+            try {
+                // Exact match to existing composite index: homework (studentId ASC, date DESC)
+                TuitionPaths.tuitionCollection(db, tid, TuitionPaths.SUB_HOMEWORK)
+                    .whereEqualTo("studentId", sid)
+                    .whereGreaterThanOrEqualTo("date", hwCutoffDate)
+                    .orderBy("date", Query.Direction.DESCENDING)
+                    .get()
+                    .await()
+                    .documents
+                    .mapNotNullTo(homework) { d ->
+                        d.toObject(Homework::class.java, behavior)?.copy(id = d.id)
+                            ?.takeIf { it.uploadedBy == "Teacher" && NotificationLogic.shouldIncludeTimestamp(it.createdAt?.toDate()?.time ?: 0L, sinceMs) }
+                    }
 
-            // Exact match to existing composite index: payments (studentId ASC, date ASC)
-            TuitionPaths.tuitionCollection(db, tid, TuitionPaths.SUB_PAYMENTS)
-                .whereEqualTo("studentId", sid)
-                .whereGreaterThanOrEqualTo("date", backdatedCutoffDate)
-                .orderBy("date", Query.Direction.ASCENDING)
-                .get()
-                .await()
-                .documents
-                .mapNotNullTo(payments) { d ->
-                    d.toObject(Payment::class.java, behavior)?.copy(id = d.id)
-                        ?.takeIf { NotificationLogic.shouldIncludeTimestamp(it.createdAt?.toDate()?.time ?: 0L, sinceMs) }
-                }
+                // Exact match to existing composite index: payments (studentId ASC, date ASC)
+                TuitionPaths.tuitionCollection(db, tid, TuitionPaths.SUB_PAYMENTS)
+                    .whereEqualTo("studentId", sid)
+                    .whereGreaterThanOrEqualTo("date", backdatedCutoffDate)
+                    .orderBy("date", Query.Direction.ASCENDING)
+                    .get()
+                    .await()
+                    .documents
+                    .mapNotNullTo(payments) { d ->
+                        d.toObject(Payment::class.java, behavior)?.copy(id = d.id)
+                            ?.takeIf { NotificationLogic.shouldIncludeTimestamp(it.createdAt?.toDate()?.time ?: 0L, sinceMs) }
+                    }
 
-            // Exact match to existing composite index: paymentClaims (studentId ASC, date DESC)
-            TuitionPaths.tuitionCollection(db, tid, TuitionPaths.SUB_PAYMENT_CLAIMS)
-                .whereEqualTo("studentId", sid)
-                .whereGreaterThanOrEqualTo("date", backdatedCutoffDate)
-                .orderBy("date", Query.Direction.DESCENDING)
-                .get()
-                .await()
-                .documents
-                .mapNotNullTo(rejectedClaims) { d ->
-                    d.toObject(PaymentClaim::class.java, behavior)?.copy(id = d.id)
-                        ?.takeIf { it.status == "REJECTED" && NotificationLogic.shouldIncludeTimestamp(it.decidedAt?.toDate()?.time ?: 0L, sinceMs) }
-                }
+                // Exact match to existing composite index: paymentClaims (studentId ASC, date DESC)
+                TuitionPaths.tuitionCollection(db, tid, TuitionPaths.SUB_PAYMENT_CLAIMS)
+                    .whereEqualTo("studentId", sid)
+                    .whereGreaterThanOrEqualTo("date", backdatedCutoffDate)
+                    .orderBy("date", Query.Direction.DESCENDING)
+                    .get()
+                    .await()
+                    .documents
+                    .mapNotNullTo(rejectedClaims) { d ->
+                        d.toObject(PaymentClaim::class.java, behavior)?.copy(id = d.id)
+                            ?.takeIf { it.status == "REJECTED" && NotificationLogic.shouldIncludeTimestamp(it.decidedAt?.toDate()?.time ?: 0L, sinceMs) }
+                    }
 
-            // Direct document reads (zero index needed)
-            val chatSnap = TuitionPaths.tuitionCollection(db, tid, TuitionPaths.SUB_CHATS).document(sid).get().await()
-            if (chatSnap.exists()) {
-                chatSnap.toObject(Chat::class.java, behavior)?.copy(id = chatSnap.id)?.let { c ->
-                    val lastMs = c.lastAt?.toDate()?.time ?: 0L
-                    val readMs = c.parentReadAt?.toDate()?.time ?: 0L
-                    if (c.lastSenderRole == "TEACHER" &&
-                        NotificationLogic.shouldIncludeTimestamp(lastMs, sinceMs) &&
-                        lastMs > readMs
-                    ) {
-                        chats += c
+                // Direct document reads (zero index needed)
+                val chatSnap = TuitionPaths.tuitionCollection(db, tid, TuitionPaths.SUB_CHATS).document(sid).get().await()
+                if (chatSnap.exists()) {
+                    chatSnap.toObject(Chat::class.java, behavior)?.copy(id = chatSnap.id)?.let { c ->
+                        val lastMs = c.lastAt?.toDate()?.time ?: 0L
+                        val readMs = c.parentReadAt?.toDate()?.time ?: 0L
+                        if (c.lastSenderRole == "TEACHER" &&
+                            NotificationLogic.shouldIncludeTimestamp(lastMs, sinceMs) &&
+                            lastMs > readMs
+                        ) {
+                            chats += c
+                        }
                     }
                 }
-            }
 
-            val presSnap = TuitionPaths.tuitionCollection(db, tid, TuitionPaths.SUB_PRESENCE).document(sid).get().await()
-            if (presSnap.exists()) {
-                presSnap.toObject(Presence::class.java, behavior)?.copy(id = presSnap.id)?.let { p ->
-                    val entryMs = p.entryAt?.toDate()?.time ?: 0L
-                    val exitMs = p.exitAt?.toDate()?.time ?: 0L
-                    if (NotificationLogic.shouldIncludeTimestamp(entryMs, sinceMs) ||
-                        NotificationLogic.shouldIncludeTimestamp(exitMs, sinceMs)
-                    ) {
-                        presences += p
+                val presSnap = TuitionPaths.tuitionCollection(db, tid, TuitionPaths.SUB_PRESENCE).document(sid).get().await()
+                if (presSnap.exists()) {
+                    presSnap.toObject(Presence::class.java, behavior)?.copy(id = presSnap.id)?.let { p ->
+                        val entryMs = p.entryAt?.toDate()?.time ?: 0L
+                        val exitMs = p.exitAt?.toDate()?.time ?: 0L
+                        if (NotificationLogic.shouldIncludeTimestamp(entryMs, sinceMs) ||
+                            NotificationLogic.shouldIncludeTimestamp(exitMs, sinceMs)
+                        ) {
+                            presences += p
+                        }
                     }
                 }
-            }
 
-            // Exact match to composite index: progress (studentId ASC, createdAt ASC)
-            // Filters by createdAt (not test date) so backdated scores/notes still notify.
-            TuitionPaths.tuitionCollection(db, tid, TuitionPaths.SUB_PROGRESS)
-                .whereEqualTo("studentId", sid)
-                .whereGreaterThan("createdAt", sinceTs)
-                .orderBy("createdAt", Query.Direction.ASCENDING)
-                .get()
-                .await()
-                .documents
-                .mapNotNullTo(progressRecords) { d ->
-                    d.toObject(ProgressRecord::class.java, behavior)?.copy(id = d.id)
-                        ?.takeIf { NotificationLogic.shouldIncludeTimestamp(it.createdAt?.toDate()?.time ?: 0L, sinceMs) }
+                // Exact match to composite index: progress (studentId ASC, createdAt ASC)
+                // Filters by createdAt (not test date) so backdated scores/notes still notify.
+                TuitionPaths.tuitionCollection(db, tid, TuitionPaths.SUB_PROGRESS)
+                    .whereEqualTo("studentId", sid)
+                    .whereGreaterThan("createdAt", sinceTs)
+                    .orderBy("createdAt", Query.Direction.ASCENDING)
+                    .get()
+                    .await()
+                    .documents
+                    .mapNotNullTo(progressRecords) { d ->
+                        d.toObject(ProgressRecord::class.java, behavior)?.copy(id = d.id)
+                            ?.takeIf { NotificationLogic.shouldIncludeTimestamp(it.createdAt?.toDate()?.time ?: 0L, sinceMs) }
+                    }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: FirebaseFirestoreException) {
+                // One revoked/deleted child must not prevent checks for other linked children.
+                if (e.code != FirebaseFirestoreException.Code.PERMISSION_DENIED &&
+                    e.code != FirebaseFirestoreException.Code.NOT_FOUND
+                ) {
+                    throw e
                 }
+            }
         }
 
         // Only read student docs when needed for audience matching, batchTime reset, or display name.

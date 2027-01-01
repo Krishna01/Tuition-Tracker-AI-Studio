@@ -282,51 +282,18 @@ fun AppVM.selectChild(sid: String?) {
     }
 }
 
-fun AppVM.addChild(code: String, cb: (String?) -> Unit) {
-    val u = user ?: return
-    val activeTid = currentTuitionIdOrNull() ?: return
-    val c = code.uppercase().filter { it.isLetterOrDigit() }
-    if (c.length != 8) { cb(str(R.string.err_enter_code_8)); return }
-    val token = scopeToken
-    viewModelScope.launch {
-        try {
-            val d = TuitionPaths.codeDoc(db, c).get().await()
-            val codeTid = d.getString("tuitionId")
-            val sid = d.getString("studentId")
-            val active = d.getBoolean("active") == true
-            if (!d.exists() || !active || codeTid.isNullOrBlank() || sid.isNullOrBlank()) {
-                cb(str(R.string.err_code_not_found))
-                return@launch
-            }
-            if (codeTid != activeTid) {
-                cb(str(R.string.err_code_not_found))
-                return@launch
-            }
-            val kids = u.children()
-            if (sid in kids) { cb(str(R.string.err_child_already_added)); return@launch }
-            if (kids.size >= 10) { cb(str(R.string.err_max_children)); return@launch }
-            val nextKids = kids + sid
-            TuitionPaths.parentAccessDoc(db, activeTid, u.id)
-                .update(
-                    mapOf(
-                        "studentIds" to nextKids,
-                        "lastCode" to c,
-                        "consentAt" to FieldValue.serverTimestamp(),
-                        "consentVersion" to CONSENT_VERSION_TESTING
-                    )
-                ).await()
-            if (token != scopeToken) { cb(null); return@launch }
-            childPrefs.edit { putString("child_${u.id}_$activeTid", sid) }
-            user = u.copy(studentIds = nextKids, studentId = sid, allKids = false)
-            attachSingleChildListeners(sid, nextKids)
-            cb(null)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, "tuitions/$activeTid/parentAccess/${u.id}")
-            cb(friendlyErr(e, R.string.err_add_child_failed))
-        }
-    }
+fun AppVM.addChild(
+    code: String,
+    adultConfirmed: Boolean = false,
+    consentAccepted: Boolean = false,
+    cb: (String?) -> Unit
+) {
+    linkChildByCode(
+        rawCode = code,
+        adultConfirmed = adultConfirmed,
+        consentAccepted = consentAccepted,
+        cb = cb
+    )
 }
 
 // ---------- Holidays ----------
