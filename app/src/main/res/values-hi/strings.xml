@@ -849,4 +849,22 @@
     <string name="all_children_inaccessible_note">कुछ ट्यूशन लोड नहीं हो सके क्योंकि पहुँच रद्द कर दी गई या ट्यूशन हटा दिया गया। आपके बाकी ट्यूशन सुरक्षित हैं।</string>
     <string name="all_children_view_card_title">%1$d ट्यूशन में बच्चे</string>
     <string name="all_children_view_card_sub">सभी जुड़े बच्चे देखने या ट्यूशन बदलने के लिए टैप करें।</string>
+    <string name="tuition_delete_title">ट्यूशन हटाएं</string>
+    <string name="tuition_delete_card_body">इस ट्यूशन के छात्र, फीस, उपस्थिति, फ़ाइलें, संदेश और अभिभावक कोड स्थायी रूप से हट जाएंगे। बाकी ट्यूशन प्रभावित नहीं होंगे।</string>
+    <string name="tuition_delete_body">इससे \"%1$s\" का सारा डेटा और अभिभावक कोड स्थायी रूप से हट जाएंगे और ट्यूशन आईडी बंद हो जाएगी। बाकी ट्यूशन सुरक्षित रहेंगे।</string>
+    <string name="tuition_delete_type_name_label">पुष्टि के लिए \"%1$s\" टाइप करें</string>
+    <string name="tuition_delete_name_mismatch">टाइप किया गया नाम इस ट्यूशन के नाम से मेल नहीं खाता।</string>
+    <string name="tuition_delete_button">ट्यूशन हटाएं</string>
+    <string name="tuition_deleting">ट्यूशन हटाया जा रहा है…</string>
+    <string name="tuition_deleted_msg">\"%1$s\" हटा दिया गया और डिवाइस कैश साफ हो गया।</string>
+    <string name="tuition_delete_failed">इस ट्यूशन को पूरी तरह हटाया नहीं जा सका। आप कभी भी फिर से जारी रख सकते हैं।</string>
+    <string name="tuition_resume_delete_title">ट्यूशन हटाना जारी रखें</string>
+    <string name="tuition_resume_delete_card_body">इस ट्यूशन को हटाने की प्रक्रिया बीच में रुक गई थी। बाकी डेटा और अभिभावक कोड हटाने के लिए जारी रखें।</string>
+    <string name="tuition_resume_delete_body">\"%1$s\" को हटाने की प्रक्रिया पहले से चल रही है। बाकी डेटा और अभिभावक कोड हटाकर इस ट्यूशन आईडी को बंद करने के लिए पुष्टि करें।</string>
+    <string name="tuition_resume_delete_button">हटाना जारी रखें</string>
+    <string name="tuition_status_deleting_badge">हट रहा है</string>
+    <string name="tuition_deleting_banner_text">\"%1$s\" को हटाना बीच में रुक गया था। डेटा हटाने के लिए जारी रखें।</string>
+    <string name="account_delete_owner_must_delete_first">अपना खाता हटाने से पहले आपको अपने स्वामित्व वाले सभी ट्यूशन हटाने होंगे। नीचे दिए गए ट्यूशन को पहले हटाएं या जारी रखें।</string>
+    <string name="account_delete_owner_blocked_err">पहले अपने स्वामित्व वाले ट्यूशन हटाएं: %1$s</string>
+    <string name="account_delete_supporting_body">यह आपका लॉग-इन खाता हटा देगा और आपको सहायक शिक्षक की सूची से हटा देगा। किसी भी ट्यूशन का डेटा नहीं हटेगा।</string>
 </resources>

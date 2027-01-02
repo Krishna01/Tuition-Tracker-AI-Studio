@@ -11,6 +11,7 @@ import com.example.auth.reauthenticateWithGoogle
 import com.example.auth.reauthenticateWithPassword
 import com.example.data.OperationType
 import com.example.data.handleFirestoreError
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -18,15 +19,40 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
+internal fun matchesTuitionNameConfirmation(typedName: String, actualName: String): Boolean {
+    val actual = actualName.trim()
+    val typed = typedName.trim()
+    return actual.isNotEmpty() && typed == actual
+}
+
+internal fun ownedNonDeletedTuitions(memberships: List<TuitionMembership>): List<TuitionMembership> =
+    memberships.filter { it.role == "OWNER" && it.status != TUITION_STATUS_DELETED }
+
+internal fun extractParentCodesForDeletion(
+    studentCodes: Collection<String>,
+    parentAccessLastCodes: Collection<String>,
+    persistedCodes: Collection<String> = emptySet()
+): Set<String> = buildSet {
+    studentCodes.map { it.trim() }.filter { it.isNotBlank() }.forEach { add(it) }
+    parentAccessLastCodes.map { it.trim() }.filter { it.isNotBlank() }.forEach { add(it) }
+    persistedCodes.map { it.trim() }.filter { it.isNotBlank() }.forEach { add(it) }
+}
+
+internal fun deletingCodesPrefKey(uid: String, tid: String): String =
+    "deleting_codes_${uid}_$tid"
+
 /**
  * Deletes one tuition owned by [ownerUid] following `TuitionDeletionOrder`:
  * 1. Marks the tuition DELETING (blocks all new writes while preserving cleanup access).
- * 2. Deletes all non-student subcollections in bounded batches.
- * 3. Deletes each student one transaction at a time together with its parent code and studentCount - 1.
- * 4. Deletes any extra parent codes before marking the tuition DELETED.
- * 5. Removes each supporting teacher one transaction at a time together with staffCount - 1.
- * 6. Atomically removes the owner's membership and marks the tuition DELETED tombstone
+ * 2. Captures all parent codes from students and parentAccess (and persists them locally for resume).
+ * 3. Deletes all non-student subcollections in bounded batches.
+ * 4. Deletes each student one transaction at a time together with its parent code and studentCount - 1.
+ * 5. Deletes any remaining/orphaned parent codes before marking the tuition DELETED.
+ * 6. Removes each supporting teacher one transaction at a time together with staffCount - 1.
+ * 7. Atomically removes the owner's membership and marks the tuition DELETED tombstone
  *    (tuition docs are never deleted so IDs can never be reused).
+ *
+ * Safe to re-run to resume an interrupted deletion.
  */
 suspend fun AppVM.deleteTuitionData(
     tid: String,
@@ -48,6 +74,29 @@ suspend fun AppVM.deleteTuitionData(
         doc.id to doc.getString("parentCode").orEmpty().trim()
     }
 
+    // Collect lastCode from parentAccess before deleting that subcollection so interrupted deletions
+    // never leave orphaned parent codes behind.
+    val parentAccessLastCodes = try {
+        TuitionPaths.tuitionCollection(db, tid, TuitionPaths.SUB_PARENT_ACCESS)
+            .get().await().documents
+            .mapNotNull { it.getString("lastCode")?.trim()?.takeIf { c -> c.isNotBlank() } }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    val prefKey = deletingCodesPrefKey(ownerUid, tid)
+    val persistedCodes = childPrefs.getStringSet(prefKey, emptySet()).orEmpty()
+    val allKnownCodes = extractParentCodesForDeletion(
+        studentCodes = studentsList.map { it.second },
+        parentAccessLastCodes = parentAccessLastCodes,
+        persistedCodes = persistedCodes + extraParentCodes
+    )
+    if (allKnownCodes.isNotEmpty()) {
+        childPrefs.edit { putStringSet(prefKey, allKnownCodes) }
+    }
+
     val membersSnap = TuitionPaths.tuitionCollection(db, tid, TuitionPaths.SUB_MEMBERS).get().await()
     val supportingTeacherUids = membersSnap.documents
         .filter { it.id != ownerUid && it.getString("role") == "TEACHER" }
@@ -57,7 +106,7 @@ suspend fun AppVM.deleteTuitionData(
         ownerUid = ownerUid,
         students = studentsList,
         supportingTeacherUids = supportingTeacherUids,
-        extraParentCodes = extraParentCodes
+        extraParentCodes = allKnownCodes
     )
 
     for (step in steps) {
@@ -140,6 +189,117 @@ suspend fun AppVM.deleteTuitionData(
             }
         }
     }
+
+    childPrefs.edit { remove(prefKey) }
+}
+
+/**
+ * Deletes an owned tuition (or resumes an interrupted DELETING run) after re-authentication
+ * and exact tuition name confirmation. Clears local caches, files, and notifications for that
+ * tuition, and cancels background checks if no other memberships remain.
+ */
+fun AppVM.deleteTuitionWithReauth(
+    uiContext: Context,
+    tuitionId: String,
+    tuitionName: String,
+    typedName: String,
+    password: String? = null,
+    onResult: (error: String?, cancelled: Boolean) -> Unit
+) {
+    val currentUser = auth.currentUser ?: run {
+        onResult(str(R.string.err_sign_in_first), false)
+        return
+    }
+    val uid = currentUser.uid
+    val cleanTid = tuitionId.trim()
+    if (cleanTid.isBlank()) {
+        onResult(str(R.string.tuition_delete_failed), false)
+        return
+    }
+    if (!matchesTuitionNameConfirmation(typedName, tuitionName)) {
+        onResult(str(R.string.tuition_delete_name_mismatch), false)
+        return
+    }
+    val usePassword = usesPasswordAuth()
+
+    viewModelScope.launch {
+        try {
+            val reauth = if (usePassword) {
+                reauthenticateWithPassword(uiContext, password.orEmpty())
+            } else {
+                reauthenticateWithGoogle(uiContext)
+            }
+            when (reauth) {
+                ReauthResult.Cancelled -> {
+                    onResult(null, true)
+                    return@launch
+                }
+                ReauthResult.WrongAccount -> {
+                    onResult(str(R.string.account_delete_wrong_account), false)
+                    return@launch
+                }
+                is ReauthResult.Error -> {
+                    onResult(reauth.message, false)
+                    return@launch
+                }
+                ReauthResult.Success -> Unit
+            }
+
+            // Confirm ownership on the server before starting or resuming deletion.
+            val memberSnap = try {
+                TuitionPaths.memberDoc(db, cleanTid, uid).get().await()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: FirebaseFirestoreException) {
+                if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) null else throw e
+            }
+            if (memberSnap != null && (!memberSnap.exists() || memberSnap.getString("role") != "OWNER")) {
+                onResult(str(R.string.team_owner_only_sub), false)
+                return@launch
+            }
+
+            deleteTuitionData(cleanTid, uid)
+
+            // Best-effort cleanup of the owner's convenience index so deleted tuition drops off immediately.
+            try {
+                TuitionPaths.userDoc(db, uid)
+                    .update("tuitionIds", FieldValue.arrayRemove(cleanTid))
+                    .await()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
+
+            withContext(NonCancellable) {
+                val remaining = tuitionMemberships.value.filter { it.tuitionId != cleanTid }
+                val shouldCancelScheduler = remaining.isEmpty()
+                clearSessionScope(
+                    oldUid = uid,
+                    oldTuitionId = cleanTid,
+                    cancelScheduler = shouldCancelScheduler
+                )
+                childPrefs.edit {
+                    remove(deletingCodesPrefKey(uid, cleanTid))
+                    remove("child_${uid}_$cleanTid")
+                    if (childPrefs.getString("active_tuition_$uid", null) == cleanTid) {
+                        remove("active_tuition_$uid")
+                    }
+                }
+                tuitionMemberships.value = remaining
+                if (activeTuitionId.value == cleanTid) {
+                    activeTuitionId.value = ""
+                }
+                message = str(R.string.tuition_deleted_msg, tuitionName)
+                loadProfile()
+            }
+            onResult(null, false)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, TuitionPaths.tuitionPath(cleanTid))
+            onResult(friendlyErr(e, R.string.tuition_delete_failed), false)
+        }
+    }
 }
 
 private suspend fun AppVM.leaveOrUnlinkTuition(tid: String, uid: String) {
@@ -178,12 +338,12 @@ private suspend fun AppVM.leaveOrUnlinkTuition(tid: String, uid: String) {
 /**
  * Deletes the signed-in user's Tuition Tracker profile and Firebase Auth account.
  * Re-authenticates with Google or password first so cancelling leaves all cloud data intact.
- * - Tuitions owned by this user are deleted via tombstone only when [eraseAllTeacherData] is true.
- * - Tuitions where the user is a supporting teacher or parent only lose this user's membership/link.
+ * - Owners MUST delete all owned tuitions (ACTIVE or DELETING) first; otherwise deletion is blocked.
+ * - Supporting teachers and parents remove only their own access/link, never touching tuition data
+ *   or any other tuition.
  */
 fun AppVM.deleteAccount(
     uiContext: Context,
-    eraseAllTeacherData: Boolean,
     password: String? = null,
     onResult: (error: String?, cancelled: Boolean) -> Unit
 ) {
@@ -231,7 +391,20 @@ fun AppVM.deleteAccount(
                     currentTuitionIdOrNull()?.let { add(it) }
                 }
 
+                // Server-side guard: owners must delete every owned non-DELETED tuition first.
+                val blockingNames = mutableListOf<String>()
+                val toLeave = mutableListOf<String>()
                 for (tid in candidateIds) {
+                    val tSnap = try {
+                        TuitionPaths.tuitionDoc(db, tid).get().await()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: FirebaseFirestoreException) {
+                        if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) null else throw e
+                    }
+                    if (tSnap == null || !tSnap.exists() || tSnap.getString("status") == TUITION_STATUS_DELETED) {
+                        continue
+                    }
                     val mSnap = try {
                         TuitionPaths.memberDoc(db, tid, uid).get().await()
                     } catch (e: CancellationException) {
@@ -240,16 +413,28 @@ fun AppVM.deleteAccount(
                         if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) null else throw e
                     }
                     val isOwner = mSnap != null && mSnap.exists() && mSnap.getString("role") == "OWNER"
-                    if (isOwner && eraseAllTeacherData) {
-                        deleteTuitionData(tid, uid)
-                    } else if (!isOwner) {
-                        try {
-                            leaveOrUnlinkTuition(tid, uid)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: FirebaseFirestoreException) {
-                            if (e.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) throw e
-                        }
+                    if (isOwner) {
+                        blockingNames += tSnap.getString("name")?.takeIf { it.isNotBlank() } ?: tid
+                    } else {
+                        toLeave += tid
+                    }
+                }
+
+                if (blockingNames.isNotEmpty()) {
+                    onResult(
+                        str(R.string.account_delete_owner_blocked_err, blockingNames.joinToString(", ")),
+                        false
+                    )
+                    return@launch
+                }
+
+                for (tid in toLeave) {
+                    try {
+                        leaveOrUnlinkTuition(tid, uid)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: FirebaseFirestoreException) {
+                        if (e.code != FirebaseFirestoreException.Code.PERMISSION_DENIED) throw e
                     }
                 }
 
@@ -261,7 +446,7 @@ fun AppVM.deleteAccount(
             // Remove Firebase Auth account.
             currentUser.delete().await()
 
-            // Clear listeners, caches, downloaded/exported files, notifications, prefs, and Credential Manager state.
+            // Clear listeners, caches, downloaded/exported files, notifications, background checks, prefs, and Credential Manager state.
             withContext(NonCancellable) {
                 val app = getApplication<Application>()
                 clearSessionScope(
@@ -276,7 +461,8 @@ fun AppVM.deleteAccount(
                 val keysToRemove = childPrefs.all.keys.filter { key ->
                     key == "child_$uid" ||
                         key.startsWith("child_${uid}_") ||
-                        key == "active_tuition_$uid"
+                        key == "active_tuition_$uid" ||
+                        key.startsWith("deleting_codes_${uid}_")
                 }
                 if (keysToRemove.isNotEmpty()) {
                     childPrefs.edit { keysToRemove.forEach { remove(it) } }

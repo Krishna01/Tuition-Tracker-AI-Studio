@@ -108,7 +108,19 @@ fun TuitionSwitcherDialog(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                TuitionRoleChip(m.role)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(AppSpacing.xs)
+                                ) {
+                                    TuitionRoleChip(m.role)
+                                    if (m.status == TUITION_STATUS_DELETING) {
+                                        StatusChip(
+                                            stringResource(R.string.tuition_status_deleting_badge),
+                                            MaterialTheme.colorScheme.errorContainer,
+                                            MaterialTheme.colorScheme.onErrorContainer
+                                        )
+                                    }
+                                }
                             }
                             if (isActive) {
                                 Icon(

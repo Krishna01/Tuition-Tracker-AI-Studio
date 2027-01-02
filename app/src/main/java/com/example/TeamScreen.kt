@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.AddBusiness
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.MailOutline
 import androidx.compose.material.icons.outlined.PersonRemove
@@ -84,7 +85,12 @@ fun TeamScreen(
     var revokeTarget by remember { mutableStateOf<TuitionInvite?>(null) }
     var removeTarget by remember { mutableStateOf<TuitionMember?>(null) }
     var confirmLeave by remember { mutableStateOf(false) }
+    var showDeleteTuition by remember { mutableStateOf(false) }
     var actionBusy by remember { mutableStateOf(false) }
+    val tuitionStatus = meta?.status?.takeIf { it.isNotBlank() }
+        ?: memberships.firstOrNull { it.tuitionId == activeTid }?.status
+        ?: TUITION_STATUS_ACTIVE
+    val isDeleting = tuitionStatus == TUITION_STATUS_DELETING
 
     LaunchedEffect(activeTid, user.tuitionRole) {
         if (activeTid.isNotBlank()) vm.loadTeam()
@@ -364,6 +370,39 @@ fun TeamScreen(
                 onClick = onJoinByInvite
             )
         }
+
+        if (isOwner) {
+            AppCard(
+                containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
+                contentPadding = PaddingValues(AppSpacing.lg)
+            ) {
+                AppSectionTitle(
+                    stringResource(
+                        if (isDeleting) R.string.tuition_resume_delete_title
+                        else R.string.tuition_delete_title
+                    )
+                )
+                Text(
+                    stringResource(
+                        if (isDeleting) R.string.tuition_resume_delete_card_body
+                        else R.string.tuition_delete_card_body
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer
+                )
+                AppTextButton(
+                    text = stringResource(
+                        if (isDeleting) R.string.tuition_resume_delete_button
+                        else R.string.tuition_delete_button
+                    ),
+                    icon = Icons.Outlined.DeleteForever,
+                    destructive = true,
+                    enabled = !actionBusy,
+                    testTag = "team_delete_tuition_button",
+                    onClick = { showDeleteTuition = true }
+                )
+            }
+        }
     }
 
     revokeTarget?.let { inv ->
@@ -423,6 +462,17 @@ fun TeamScreen(
                 }
             },
             onDismiss = { confirmLeave = false }
+        )
+    }
+
+    if (showDeleteTuition && isOwner && activeTid.isNotBlank()) {
+        DeleteTuitionDialog(
+            vm = vm,
+            tuitionId = activeTid,
+            tuitionName = tuitionName,
+            isResuming = isDeleting,
+            onDismiss = { showDeleteTuition = false },
+            onDeleted = onLeftTuition
         )
     }
 }

@@ -849,4 +849,22 @@
     <string name="all_children_inaccessible_note">Some tuitions could not be loaded because access was revoked or the tuition was deleted. Your other tuitions are unaffected.</string>
     <string name="all_children_view_card_title">Children across %1$d tuitions</string>
     <string name="all_children_view_card_sub">Tap to view every linked child or switch between tuitions.</string>
+    <string name="tuition_delete_title">Delete tuition</string>
+    <string name="tuition_delete_card_body">Permanently removes this tuition\'s students, fees, attendance, files, messages, and parent codes. Other tuitions are never affected.</string>
+    <string name="tuition_delete_body">This will permanently delete all data and parent codes for \"%1$s\" and mark the tuition ID as closed. Other tuitions will not be affected.</string>
+    <string name="tuition_delete_type_name_label">Type \"%1$s\" to confirm</string>
+    <string name="tuition_delete_name_mismatch">The typed name does not match this tuition name.</string>
+    <string name="tuition_delete_button">Delete tuition</string>
+    <string name="tuition_deleting">Deleting tuition…</string>
+    <string name="tuition_deleted_msg">Deleted \"%1$s\" and cleared device caches.</string>
+    <string name="tuition_delete_failed">Could not finish deleting this tuition. You can resume deletion anytime.</string>
+    <string name="tuition_resume_delete_title">Resume tuition deletion</string>
+    <string name="tuition_resume_delete_card_body">Deletion of this tuition was interrupted earlier. Resume to finish removing remaining data and parent codes.</string>
+    <string name="tuition_resume_delete_body">Deletion of \"%1$s\" is already in progress. Confirm to resume removing any remaining data and parent codes and close this tuition ID.</string>
+    <string name="tuition_resume_delete_button">Resume deletion</string>
+    <string name="tuition_status_deleting_badge">Deleting</string>
+    <string name="tuition_deleting_banner_text">Deletion of \"%1$s\" was interrupted. Resume to finish removing its data.</string>
+    <string name="account_delete_owner_must_delete_first">You must delete all tuitions you own before deleting your account. Delete or resume deletion for the tuition(s) below first.</string>
+    <string name="account_delete_owner_blocked_err">Delete your owned tuition(s) first: %1$s</string>
+    <string name="account_delete_supporting_body">This deletes your sign-in account and removes you as a supporting teacher. No tuition data or other tuitions will be deleted.</string>
 </resources>

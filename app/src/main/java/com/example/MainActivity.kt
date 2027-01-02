@@ -127,6 +127,7 @@ fun MainShell(vm: AppVM, user: User) {
     var editId by rememberSaveable { mutableStateOf<String?>(null) }
     var showLanguageDialog by remember { mutableStateOf(false) }
     var showDeleteAccountDialog by remember { mutableStateOf(false) }
+    var deleteTuitionTarget by remember { mutableStateOf<TuitionMembership?>(null) }
     var showSwitcherDialog by remember { mutableStateOf(false) }
     var showCreateTuitionDialog by remember { mutableStateOf(false) }
     var showJoinInviteDialog by remember { mutableStateOf(false) }
@@ -144,6 +145,10 @@ fun MainShell(vm: AppVM, user: User) {
         ?: activeMembership?.name?.takeIf { it.isNotBlank() }
         ?: stringResource(R.string.app_name)
     val activeRoleLabel = stringResource(roleLabelRes(user.tuitionRole))
+    val activeStatus = activeTuitionMeta?.status?.takeIf { it.isNotBlank() }
+        ?: activeMembership?.status
+        ?: TUITION_STATUS_ACTIVE
+    val activeIsDeletingOwner = isOwner && activeStatus == TUITION_STATUS_DELETING && activeTid.isNotBlank()
 
     LaunchedEffect(studs, user.studentId, user.allKids) { vm.ensureValidChild() }
     LaunchedEffect(user.tuitionId, user.tuitionRole, screen) {
@@ -389,7 +394,47 @@ fun MainShell(vm: AppVM, user: User) {
                 }
             }
         ) { pad ->
-            Box(Modifier.padding(pad).fillMaxSize()) {
+            Column(Modifier.padding(pad).fillMaxSize()) {
+                if (activeIsDeletingOwner) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = AppSpacing.lg, vertical = AppSpacing.sm),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.tuition_deleting_banner_text, activeTuitionName),
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = AppSpacing.touchTarget)
+                                    .testTag("resume_tuition_deletion_banner_button"),
+                                onClick = {
+                                    deleteTuitionTarget = activeMembership ?: TuitionMembership(
+                                        tuitionId = activeTid,
+                                        name = activeTuitionName,
+                                        role = "OWNER",
+                                        status = TUITION_STATUS_DELETING
+                                    )
+                                }
+                            ) {
+                                Text(
+                                    stringResource(R.string.tuition_resume_delete_button),
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
+                    }
+                }
+                Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (!isNavAllowedForUser(screen, user)) {
                     EmptyView(
                         icon = Icons.Outlined.Groups,
@@ -435,6 +480,7 @@ fun MainShell(vm: AppVM, user: User) {
                     "payment" -> PaymentScreen(vm, user)
                     "chat" -> ChatScreen(vm, user)
                     "presence" -> PresenceScreen(vm, user)
+                }
                 }
             }
         }
@@ -512,8 +558,23 @@ fun MainShell(vm: AppVM, user: User) {
     if (showDeleteAccountDialog) {
         DeleteAccountDialog(
             vm = vm,
-            isTeacher = isOwner,
-            onDismiss = { showDeleteAccountDialog = false }
+            isTeacher = isStaff,
+            onDismiss = { showDeleteAccountDialog = false },
+            onOpenDeleteTuition = { m ->
+                showDeleteAccountDialog = false
+                deleteTuitionTarget = m
+            }
+        )
+    }
+
+    deleteTuitionTarget?.let { target ->
+        DeleteTuitionDialog(
+            vm = vm,
+            tuitionId = target.tuitionId,
+            tuitionName = target.name.ifBlank { target.tuitionId },
+            isResuming = target.status == TUITION_STATUS_DELETING,
+            onDismiss = { deleteTuitionTarget = null },
+            onDeleted = { screen = "dashboard" }
         )
     }
 }

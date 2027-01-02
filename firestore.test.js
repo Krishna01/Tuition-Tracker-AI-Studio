@@ -912,3 +912,84 @@ test('step 5 multi-tuition parent: per-tuition consent, linking multiple tuition
   await assertSucceeds(pMulti.doc('tuitions/tB/parentAccess/pMulti').get());
 });
 
+test('step 6 deletion isolation: resumable DELETING cleanup and self-removal never affect another tuition', async () => {
+  await seedTwoTuitions();
+  const ts = past();
+  const ownerA = ctx('ownerA', 'ownera@example.com');
+  const teacherA = ctx('teacherA', 'teachera@example.com');
+  const parentA = ctx('parentA', 'parenta@example.com');
+  const ownerB = ctx('ownerB', 'ownerb@example.com');
+  const parentB = ctx('parentB', 'parentb@example.com');
+
+  // Seed ownerA also as supporting teacher in tB? No, keep strict cross-tuition separation;
+  // seed parentA linked in tB as well so self-unlink of tA leaves tB untouched.
+  await testEnv.withSecurityRulesDisabled(async (raw) => {
+    const db = raw.firestore(DATABASE_ID);
+    await db.doc('tuitions/tB/parentAccess/parentA').set({
+      studentIds: ['stuB1'], lastCode: 'CODEB111',
+      adultConfirmed: true, consentAccepted: true, consentAt: ts, consentVersion: '1.0',
+    });
+  });
+
+  // 1. Owner A starts deletion (marks DELETING) — simulates interruption mid-deletion.
+  await assertSucceeds(ownerA.doc('tuitions/tA').update({ status: 'DELETING' }));
+  // New writes into tA are blocked while DELETING.
+  await assertFails(ownerA.doc('tuitions/tA/payments/payNew').set({
+    studentId: 'stuA1', date: '2026-05-03', amount: 100, mode: 'Cash', note: '', createdAt: ts,
+  }));
+  // Owner A CANNOT delete tB's parent code or tB's students during cleanup!
+  await assertFails(ownerA.doc('codes/CODEB111').delete());
+  await assertFails(ownerA.doc('tuitions/tB/students/stuB1').delete());
+
+  // 2. Supporting teacher A leaves voluntarily (removes only own membership with staffCount - 1).
+  {
+    const b = teacherA.batch();
+    b.delete(teacherA.doc('tuitions/tA/members/teacherA'));
+    b.update(teacherA.doc('tuitions/tA'), { staffCount: 1, lastStaffOp: 'REMOVE', lastStaffUid: 'teacherA' });
+    await assertSucceeds(b.commit());
+  }
+  // Parent A unlinks own access in tA while DELETING — parentA's access in tB & all tB data stay intact.
+  await assertSucceeds(parentA.doc('tuitions/tA/parentAccess/parentA').delete());
+  await assertSucceeds(parentA.doc('tuitions/tB/students/stuB1').get());
+
+  // 3. Resume deleting tA: remove non-student subcollections, delete students & parent codes one-by-one.
+  await assertSucceeds(ownerA.doc('tuitions/tA/payments/payA1').delete());
+  await assertSucceeds(ownerA.doc('tuitions/tA/attendance/stuA1_2026-05-01').delete());
+  {
+    const b = ownerA.batch();
+    b.delete(ownerA.doc('codes/CODEA111'));
+    b.delete(ownerA.doc('tuitions/tA/students/stuA1'));
+    b.update(ownerA.doc('tuitions/tA'), { studentCount: 1, lastStudentOp: 'DELETE', lastStudentId: 'stuA1' });
+    await assertSucceeds(b.commit());
+  }
+  {
+    const b = ownerA.batch();
+    b.delete(ownerA.doc('codes/CODEA222'));
+    b.delete(ownerA.doc('tuitions/tA/students/stuA2'));
+    b.update(ownerA.doc('tuitions/tA'), { studentCount: 0, lastStudentOp: 'DELETE', lastStudentId: 'stuA2' });
+    await assertSucceeds(b.commit());
+  }
+  // Finalize tombstone tA -> DELETED atomically with removing ownerA's member doc.
+  {
+    const b = ownerA.batch();
+    b.delete(ownerA.doc('tuitions/tA/members/ownerA'));
+    b.update(ownerA.doc('tuitions/tA'), {
+      status: 'DELETED', staffCount: 0, deletedAt: ts, lastStaffOp: 'DELETE_TUITION', lastStaffUid: 'ownerA',
+    });
+    await assertSucceeds(b.commit());
+  }
+
+  // 4. tA and its codes are closed/gone, while EVERY record in tB is completely untouched.
+  await assertFails(ownerA.doc('tuitions/tA').get());
+  await assertFails(ownerA.doc('tuitions/tA/students/stuA1').get());
+  await assertSucceeds(ownerB.doc('codes/CODEA111').get()); // deleted (resource == null)
+  await assertSucceeds(ownerB.doc('tuitions/tB').get());
+  await assertSucceeds(ownerB.doc('tuitions/tB/students/stuB1').get());
+  await assertSucceeds(ownerB.doc('tuitions/tB/payments/payB1').get());
+  await assertSucceeds(ownerB.doc('tuitions/tB/attendance/stuB1_2026-05-01').get());
+  await assertSucceeds(ownerB.doc('codes/CODEB111').get());
+  await assertSucceeds(parentB.doc('tuitions/tB/students/stuB1').get());
+  await assertSucceeds(parentA.doc('tuitions/tB/parentAccess/parentA').get());
+});
+
+

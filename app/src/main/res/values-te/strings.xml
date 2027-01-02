@@ -849,4 +849,22 @@
     <string name="all_children_inaccessible_note">యాక్సెస్ రద్దు చేయబడినందున లేదా ట్యూషన్ తొలగించబడినందున కొన్ని ట్యూషన్లు లోడ్ కాలేదు. మీ ఇతర ట్యూషన్లపై ప్రభావం ఉండదు.</string>
     <string name="all_children_view_card_title">%1$d ట్యూషన్లలో పిల్లలు</string>
     <string name="all_children_view_card_sub">లింక్ చేసిన పిల్లలందరినీ చూడటానికి లేదా ట్యూషన్ల మధ్య మారడానికి ట్యాప్ చేయండి.</string>
+    <string name="tuition_delete_title">ట్యూషన్ తొలగించండి</string>
+    <string name="tuition_delete_card_body">ఈ ట్యూషన్ యొక్క విద్యార్థులు, ఫీజులు, హాజరు, ఫైళ్ళు, సందేశాలు మరియు తల్లిదండ్రుల కోడ్‌లు శాశ్వతంగా తొలగించబడతాయి. ఇతర ట్యూషన్లపై ప్రభావం ఉండదు.</string>
+    <string name="tuition_delete_body">ఇది \"%1$s\" యొక్క మొత్తం డేటా మరియు తల్లిదండ్రుల కోడ్‌లను శాశ్వతంగా తొలగించి, ట్యూషన్ ఐడీని మూసివేస్తుంది. ఇతర ట్యూషన్లపై ప్రభావం ఉండదు.</string>
+    <string name="tuition_delete_type_name_label">నిర్ధారించడానికి \"%1$s\" అని టైప్ చేయండి</string>
+    <string name="tuition_delete_name_mismatch">టైప్ చేసిన పేరు ఈ ట్యూషన్ పేరుతో సరిపోలలేదు.</string>
+    <string name="tuition_delete_button">ట్యూషన్ తొలగించండి</string>
+    <string name="tuition_deleting">ట్యూషన్ తొలగిస్తోంది…</string>
+    <string name="tuition_deleted_msg">\"%1$s\" తొలగించబడింది మరియు డివైస్ క్యాష్ క్లియర్ చేయబడింది.</string>
+    <string name="tuition_delete_failed">ఈ ట్యూషన్ తొలగింపు పూర్తి కాలేదు. మీరు ఎప్పుడైనా మళ్లీ కొనసాగించవచ్చు.</string>
+    <string name="tuition_resume_delete_title">ట్యూషన్ తొలగింపును కొనసాగించండి</string>
+    <string name="tuition_resume_delete_card_body">ఈ ట్యూషన్ తొలగింపు మధ్యలో ఆగిపోయింది. మిగిలిన డేటా మరియు తల్లిదండ్రుల కోడ్‌లను తొలగించడానికి కొనసాగించండి.</string>
+    <string name="tuition_resume_delete_body">\"%1$s\" తొలగింపు ఇప్పటికే కొనసాగుతోంది. మిగిలిన డేటా మరియు తల్లిదండ్రుల కోడ్‌లను తొలగించి ఈ ట్యూషన్ ఐడీని మూసివేయడానికి నిర్ధారించండి.</string>
+    <string name="tuition_resume_delete_button">తొలగింపు కొనసాగించండి</string>
+    <string name="tuition_status_deleting_badge">తొలగిస్తోంది</string>
+    <string name="tuition_deleting_banner_text">\"%1$s\" తొలగింపు మధ్యలో ఆగిపోయింది. డేటా తొలగించడానికి కొనసాగించండి.</string>
+    <string name="account_delete_owner_must_delete_first">మీ ఖాతాను తొలగించే ముందు మీ స్వంత ట్యూషన్లన్నింటినీ తొలగించాలి. క్రింది ట్యూషన్లను ముందుగా తొలగించండి లేదా కొనసాగించండి.</string>
+    <string name="account_delete_owner_blocked_err">ముందుగా మీ స్వంత ట్యూషన్లను తొలగించండి: %1$s</string>
+    <string name="account_delete_supporting_body">ఇది మీ సైన్-ఇన్ ఖాతాను తొలగించి, సహాయక ఉపాధ్యాయునిగా మీ యాక్సెస్‌ను మాత్రమే తీసివేస్తుంది. ఏ ట్యూషన్ డేటా తొలగించబడదు.</string>
 </resources>
